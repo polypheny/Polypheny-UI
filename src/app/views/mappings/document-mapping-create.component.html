@@ -40,11 +40,11 @@
             <button *ngIf="saveError.code === 'REVISION'" cButton color="light" size="sm" type="button" (click)="retryDraft()">Reload draft</button>
         </c-alert>
         <form (ngSubmit)="create()" [formGroup]="target">
-            <fieldset [disabled]="saving || !!created" [attr.aria-describedby]="draft && existingTargetEntityId != null ? 'document-existing-target-info' : null">
+            <fieldset [disabled]="saving || !!created">
                 <section id="mapping-definition" aria-label="Mapping definition">
                     <div class="source-target-grid">
                         <section class="definition-section" aria-label="Source">
-                            <h5 id="mapping-source-heading" class="mb-3">Source Information</h5>
+                            <h5 id="mapping-source-heading" class="mapping-section-title mb-3">Source Information</h5>
                             <div *ngIf="!sourceLocked" class="mb-3">
                                 <label cLabel for="document-mapping-create-source">Source collection</label>
                                 <select cSelect id="document-mapping-create-source" [formControl]="source">
@@ -58,7 +58,7 @@
                             </div>
                         </section>
                         <section class="definition-section target-definition document-target" aria-label="Target" *ngIf="draft">
-                            <h5 id="mapping-target-heading" class="mb-3">Target Information</h5>
+                            <h5 id="mapping-target-heading" class="mapping-section-title mb-3">Target Information</h5>
                             <div class="metadata-grid">
                                 <div class="field-row">
                                     <label for="document-mapping-create-namespace" class="form-label">Namespace:</label>
@@ -84,16 +84,12 @@
                                 </div>
                             </div>
                         </section>
-                        <p *ngIf="draft && existingTargetEntityId != null" id="document-existing-target-info" class="shared-target-info text-body-secondary" role="note">
-                            This mapping uses an existing target collection. Its namespace, name, and mapping rules are fixed.
-                        </p>
                     </div>
                     <div *ngIf="loadingDraft" role="status"><c-spinner size="sm"></c-spinner> Loading mapping draft…</div>
                     <section *ngIf="draft" class="rules-section" aria-labelledby="mapping-rules-heading">
                         <div class="section-heading"><h2 id="mapping-rules-heading" class="mb-0">Mapping Rules</h2></div>
-                        <select cSelect id="document-mapping-create-rule" class="w-auto" aria-label="Mapping rule">
-                            <option value="DOCUMENT_COPY_ENTIRE">Copy entire document</option>
-                        </select>
+                        <app-document-mapping-rules [editor]="rules" [disabled]="existingTargetEntityId != null || draft.editable === false || saving || !!created"
+                                                    [source]="source.value" [serverError]="saveError" (rulesChange)="rulesChanged()"></app-document-mapping-rules>
                     </section>
                 </section>
                 <div class="editor-footer">

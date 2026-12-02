@@ -38,11 +38,11 @@
         </c-alert>
 
         <form [formGroup]="names" (ngSubmit)="saveNames()">
-            <fieldset [disabled]="saving" [attr.aria-describedby]="mapping.editable && mapping.fixedTargetEntityId != null ? 'document-shared-target-info' : null">
+            <fieldset [disabled]="saving">
                 <section id="mapping-definition" aria-label="Mapping definition">
                     <div class="source-target-grid">
                         <section class="definition-section" aria-labelledby="document-mapping-source">
-                            <h5 id="document-mapping-source" class="mb-3">Source Information</h5>
+                            <h5 id="document-mapping-source" class="mapping-section-title mb-3">Source Information</h5>
                             <div class="metadata-grid source-object" *ngFor="let source of mapping.physicalSources">
                                 <p><span>Namespace:</span> {{ source.namespaceName }}</p>
                                 <p><span>Data model:</span> {{ mapping.sourceModel | titlecase }}</p>
@@ -50,7 +50,7 @@
                             </div>
                         </section>
                         <section class="definition-section target-definition document-target" aria-labelledby="document-mapping-target">
-                            <h5 id="document-mapping-target" class="mb-3">Target Information</h5>
+                            <h5 id="document-mapping-target" class="mapping-section-title mb-3">Target Information</h5>
                             <div class="metadata-grid">
                                 <div class="field-row">
                                     <label for="document-mapping-namespace" class="form-label">Namespace:</label>
@@ -79,18 +79,13 @@
                             </div>
                         </section>
                         <div *ngIf="mapping.editable && mapping.fixedTargetEntityId != null" class="shared-target-info">
-                            <p id="document-shared-target-info" class="text-body-secondary mb-2" role="note">
-                                This mapping uses a target collection shared by multiple sources. The target information and mapping rules are fixed.
-                            </p>
                             <a [routerLink]="targetMappingsLink">View all sources for this target</a>
                         </div>
                     </div>
                     <section class="rules-section" aria-labelledby="document-mapping-rules">
                         <div class="section-heading"><h2 id="document-mapping-rules" class="mb-0">Mapping Rules</h2></div>
-                        <select cSelect id="document-mapping-rule" class="w-auto" aria-label="Mapping rule"
-                                [disabled]="!mapping.editable || mapping.fixedTargetEntityId != null">
-                            <option *ngFor="let rule of mapping.rules" [value]="rule.type">{{ rule.type === 'DOCUMENT_COPY_ENTIRE' ? 'Copy entire document' : rule.type }}</option>
-                        </select>
+                        <app-document-mapping-rules [editor]="rules" [disabled]="!mapping.editable || mapping.fixedTargetEntityId != null || saving"
+                                                    [source]="schemaSource" [serverError]="saveError" (rulesChange)="rulesChanged()"></app-document-mapping-rules>
                     </section>
                 </section>
                 <div class="editor-footer">

@@ -133,12 +133,45 @@ export interface DocumentMappingDetail extends Omit<MappingSummary, 'logicalTabl
     physicalSources: PhysicalSourceReference[];
     rules: MappingRule[];
     validation: MappingValidation;
+    documentRules?: DocumentRules;
+    targetTypeOptions?: string[];
+    typeParameters?: Record<string, MappingTypeParameters>;
+}
+
+export type DocumentMode = 'ENTIRE_DOCUMENT' | 'SELECTED_FIELDS';
+export type DocumentFieldAction = 'COPY' | 'CONVERT' | 'EXCLUDE';
+
+export interface DocumentFieldRule {
+    action: DocumentFieldAction;
+    sourcePath: string[];
+    targetPath: string[];
+    targetType: string | null;
+    precision: number | null;
+    scale: number | null;
+}
+
+export interface DocumentRules {
+    mode: DocumentMode;
+    fields: DocumentFieldRule[];
 }
 
 export interface DocumentMappingSourceKey {
     adapterId: number;
     sourceEntityId: number;
     sourceAllocationId: number;
+}
+
+export type DocumentSchemaSource = DocumentMappingSourceKey | {adapterId: number; mappingId: number; expectedRevision: string};
+
+export interface DocumentSchemaField {
+    path: string[];
+    types: string[];
+}
+
+export interface DocumentSchema {
+    fields: DocumentSchemaField[];
+    sampledDocuments: number;
+    truncated: boolean;
 }
 
 export interface DocumentMappingSource extends DocumentMappingSourceKey {
@@ -153,6 +186,7 @@ export interface DocumentMappingCreate extends DocumentMappingSourceKey {
     targetNamespaceId: number;
     mappingName: string;
     logicalCollectionName: string;
+    documentRules?: DocumentRules;
 }
 
 export interface DocumentMappingUpdate {
@@ -162,6 +196,7 @@ export interface DocumentMappingUpdate {
     targetNamespaceId: number;
     mappingName: string;
     logicalCollectionName: string;
+    documentRules?: DocumentRules;
 }
 
 export function isDocumentMappingDetail(detail: MappingDetail | DocumentMappingDetail): detail is DocumentMappingDetail {

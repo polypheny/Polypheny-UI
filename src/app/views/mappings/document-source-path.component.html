@@ -1,0 +1,30 @@
+<div class="source-combo" [class.has-fields]="fields.length" cdkOverlayOrigin #origin="cdkOverlayOrigin">
+    <input #input [class.form-select]="fields.length" [class.form-control]="!fields.length" [formControl]="control"
+           [placeholder]="fields.length ? 'Enter or select a field path' : 'Enter a field path'" [class.is-invalid]="invalid" [attr.aria-invalid]="invalid"
+           [readOnly]="disabled" [attr.aria-label]="label" [attr.role]="fields.length ? 'combobox' : null" [attr.aria-haspopup]="fields.length ? 'tree' : null"
+           [attr.aria-autocomplete]="fields.length ? 'list' : null"
+           [attr.aria-expanded]="fields.length ? opened : null" [attr.aria-controls]="fields.length ? id : null" [attr.aria-activedescendant]="opened ? activeNodeId : null"
+           (click)="open()" (input)="typed(input.value)" (keydown)="keydown($event)">
+    <button *ngIf="fields.length" type="button" class="browse-fields" [disabled]="disabled" [attr.aria-label]="'Browse sampled fields for ' + label"
+            [attr.aria-expanded]="opened" (click)="opened ? close() : open()"></button>
+</div>
+<ng-template cdkConnectedOverlay [cdkConnectedOverlayOrigin]="origin" [cdkConnectedOverlayOpen]="opened && !disabled && !!fields.length"
+             [cdkConnectedOverlayWidth]="popupWidth" [cdkConnectedOverlayViewportMargin]="8" [cdkConnectedOverlayPush]="true"
+             (overlayOutsideClick)="outside($event)" (detach)="close()">
+    <div class="path-popup" [id]="id" role="tree" aria-label="Sampled source fields" (keydown)="keydown($event)">
+        <p class="popup-message" *ngIf="noMatches">No sampled fields match. You can enter the path manually.</p>
+        <tree-root [nodes]="roots" [options]="treeOptions" (updateData)="refreshTree()" (toggleExpanded)="rememberExpansion($event)">
+            <ng-template #treeNodeWrapperTemplate let-node>
+                <div class="node-wrapper path-node" role="treeitem" [id]="node.id"
+                     [class.active]="node.isFocused" [attr.aria-selected]="selected(node.data)" [attr.aria-level]="node.level"
+                     [attr.aria-expanded]="node.hasChildren ? node.isExpanded : null">
+                    <tree-node-expander [node]="node" [attr.aria-label]="(node.isExpanded ? 'Collapse ' : 'Expand ') + node.data.label"></tree-node-expander>
+                    <button type="button" class="select-node" [disabled]="disabled || !selectable(node.data)" (click)="select(node.data)"
+                            [attr.title]="selectable(node.data) ? node.data.path.join('.') : 'This path cannot be configured in the current mode.'">
+                        <span>{{ node.data.label }}</span><small>{{ node.data.types.join(', ') }}</small>
+                    </button>
+                </div>
+            </ng-template>
+        </tree-root>
+    </div>
+</ng-template>

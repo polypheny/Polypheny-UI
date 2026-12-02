@@ -46,19 +46,22 @@
             </tbody>
         </table>
     </div>
-    <ng-template #noMappings><p class="text-muted mb-4">{{ embedded ? (documentTarget ? 'No mappings target this collection.' : 'No mappings target this table.') : sourceTargets ? 'No mappings use this physical source.' : adapterContext ? 'This adapter has no saved mappings.' : 'No mappings are registered for this mapping kind.' }}</p></ng-template>
+    <ng-template #noMappings><p class="mb-4" [class.text-danger]="embedded && !canCreate" [class.text-muted]="!embedded || canCreate" [attr.role]="embedded && !canCreate ? 'alert' : null">{{ embedded ? (documentTarget ? 'No mappings target this collection.' : 'No mappings target this table.') : sourceTargets ? 'No mappings use this physical source.' : adapterContext ? 'This adapter has no saved mappings.' : 'No mappings are registered for this mapping kind.' }}</p></ng-template>
+</ng-container>
+
+<ng-container *ngIf="!loading && !loadError">
+    <c-alert *ngIf="sourceError" color="danger" role="alert">{{ sourceError }} <button cButton color="light" size="sm" type="button" (click)="refresh()">Retry</button></c-alert>
+    <p *ngIf="!canCreate && !sourceError && (!embedded || visibleMappings.length)" class="text-danger" role="alert">
+        {{ sourceTargets ? 'No source entities are available for this mapping kind and data model.' : 'Cannot create a mapping for this target.' }}
+    </p>
 </ng-container>
 
 <c-row *ngIf="!loading && !loadError" class="mb-3">
-    <c-col [lg]="6" class="fixed-width">
+    <c-col *ngIf="canCreate" [lg]="6" class="fixed-width">
         <c-card>
             <c-card-header>Create Mapping</c-card-header>
             <c-card-body>
                 <form (ngSubmit)="create()">
-                    <p *ngIf="!canCreate && !sourceTargets" class="text-muted">
-                        {{ documentTarget ? 'Creating incoming mappings requires a mapped, read-only source collection.' : 'Creating incoming mappings is currently supported for imported and mapping-backed tables.' }}
-                    </p>
-                    <c-alert *ngIf="sourceError" color="danger" role="alert">{{ sourceError }} <button cButton color="light" size="sm" type="button" (click)="refresh()">Retry</button></c-alert>
                     <c-input-group *ngIf="!viewKind || sourceTargets" class="mb-3">
                         <label cInputGroupText for="create-mapping-kind">Kind</label>
                         <select id="create-mapping-kind" name="kind" cSelect [ngModel]="selectedKind" (ngModelChange)="selectKind($event)" [disabled]="adapterContext || sourceTargets || removing">

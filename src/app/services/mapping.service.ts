@@ -1,4 +1,5 @@
 import {inject, Injectable} from '@angular/core';
+import {DocumentSchema, DocumentSchemaSource} from '../views/mappings/mapping.model';
 import {HttpClient} from '@angular/common/http';
 import {WebuiSettingsService} from './webui-settings.service';
 import {DataModel} from '../models/ui-request.model';
@@ -56,6 +57,13 @@ export class MappingService {
 
     updateDocument(request: DocumentMappingUpdate) {
         return this.http.post<DocumentMappingDetail>(`${this.baseUrl}/updateDocumentMapping`, request);
+    }
+
+    discoverDocumentSchema(source: DocumentSchemaSource, sampleSize: number) {
+        const context = 'mappingId' in source
+            ? {adapterId: source.adapterId, mappingId: source.mappingId, expectedRevision: source.expectedRevision}
+            : {adapterId: source.adapterId, sourceEntityId: source.sourceEntityId, sourceAllocationId: source.sourceAllocationId};
+        return this.http.post<DocumentSchema>(`${this.baseUrl}/discoverDocumentMappingSchema`, {...context, sampleSize});
     }
 
     remove(mappingId: number, expectedRevision: string) {

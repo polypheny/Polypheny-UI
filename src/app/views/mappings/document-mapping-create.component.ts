@@ -17,12 +17,14 @@ import {MappingDiscardDialogComponent} from './mapping-discard-dialog.component'
 import {DocumentMappingDetail, DocumentMappingSource, mappingDetailLink, MappingError, mappingKindLabel, readPhysicalSource} from './mapping.model';
 import {MappingSidebarService} from './mapping-sidebar.service';
 import {MappingCanDeactivate} from './mapping-unsaved-changes.guard';
+import {DocumentMappingRulesComponent} from './document-mapping-rules.component';
+import {clearDocumentRuleErrors, DocumentRulesEditor} from './document-mapping-rules';
 
 @Component({
     selector: 'app-document-mapping-create',
     standalone: true,
     providers: [DocumentMappingValidation],
-    imports: [CommonModule, ReactiveFormsModule, RouterLink, AlertModule, ButtonModule, CardModule, FormModule, SpinnerModule, MappingDiscardDialogComponent],
+    imports: [CommonModule, ReactiveFormsModule, RouterLink, AlertModule, ButtonModule, CardModule, FormModule, SpinnerModule, MappingDiscardDialogComponent, DocumentMappingRulesComponent],
     templateUrl: './document-mapping-create.component.html',
     styleUrls: ['./mapping-editor.component.scss']
 })
@@ -35,6 +37,7 @@ export class DocumentMappingCreateComponent implements OnInit, MappingCanDeactiv
     private readonly breadcrumbs = inject(BreadcrumbService);
     private readonly sidebar = inject(MappingSidebarService);
     readonly validation = inject(DocumentMappingValidation);
+    readonly rules = new DocumentRulesEditor();
     private readonly destroyRef = inject(DestroyRef);
     private readonly reloadSources = new Subject<void>();
     private readonly reloadDraft = new Subject<void>();
@@ -108,6 +111,7 @@ export class DocumentMappingCreateComponent implements OnInit, MappingCanDeactiv
             this.draft = draft;
             this.loadingDraft = false;
             if (draft) {
+                this.rules.reset(draft);
                 this.draftDefaults = draft;
                 const {targetNamespaceId, logicalCollectionName, mappingName} = this.target.getRawValue();
                 if (this.existingTargetEntityId != null) {
@@ -284,11 +288,11 @@ export class DocumentMappingCreateComponent implements OnInit, MappingCanDeactiv
         const {targetNamespaceId, logicalCollectionName, mappingName} = this.target.getRawValue();
         return targetNamespaceId !== this.draftDefaults.namespaceId
             || logicalCollectionName?.trim() !== this.draftDefaults.logicalCollectionName
-            || mappingName?.trim() !== this.draftDefaults.mappingName;
+            || mappingName?.trim() !== this.draftDefaults.mappingName || this.rules.changed;
     }
 
     get canCreate(): boolean {
-        return !!this.draft && !!this.source.value && this.target.valid && !this.saving && !this.created
+        return !!this.draft && !!this.source.value && this.target.valid && this.rules.form.valid && !this.saving && !this.created
             && (this.adapterContextId == null || this.target.controls.targetNamespaceId.value === this.draft.namespaceId)
             && !this.validation.loadingSummaries && !this.validation.summaryError && this.saveError?.code !== 'REVISION'
             && !Object.keys(this.saveError?.fieldErrors ?? {}).length;
@@ -306,6 +310,10 @@ export class DocumentMappingCreateComponent implements OnInit, MappingCanDeactiv
 
     fieldError(field: DocumentMappingField): string | null {
         return this.validation.fieldError(this.target.controls[field], field, this.draft, this.saveError);
+    }
+
+    rulesChanged() {
+        this.saveError = clearDocumentRuleErrors(this.saveError);
     }
 
     retrySources() {
@@ -330,6 +338,7 @@ export class DocumentMappingCreateComponent implements OnInit, MappingCanDeactiv
         this.saveError = null;
         this.mappings.createDocument({adapterId, sourceEntityId, sourceAllocationId, expectedRevision: this.draft.revision,
             targetNamespaceId, logicalCollectionName: logicalCollectionName.trim(), mappingName: mappingName.trim(),
+            ...(this.rules.changed ? {documentRules: this.rules.value()} : {}),
             ...(this.existingTargetEntityId == null ? {} : {existingTargetEntityId: this.existingTargetEntityId})}).pipe(
             switchMap(created => this.catalog.getSnapshot().pipe(
                 map(() => created),

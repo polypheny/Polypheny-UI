@@ -1,4 +1,8 @@
 // Here you can add other styles
+.mapping-section-title {
+  @extend .h5;
+}
+
 table.table {
   background: white;
 }

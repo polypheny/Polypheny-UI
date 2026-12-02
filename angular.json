@@ -41,6 +41,7 @@
               "src/assets"
             ],
             "styles": [
+              "node_modules/@angular/cdk/overlay-prebuilt.css",
               "node_modules/@coreui/coreui/scss/coreui.scss",
               "./node_modules/@coreui/coreui/scss/coreui.scss",
               "./node_modules/bootstrap/dist/css/bootstrap.min.css",
@@ -135,6 +136,8 @@
               "node_modules/chart.js/dist/chart.min.js"
             ],
             "styles": [
+              "node_modules/@angular/cdk/overlay-prebuilt.css",
+              "node_modules/@ali-hm/angular-tree-component/css/angular-tree-component.css",
               "./node_modules/bootstrap/dist/css/bootstrap.min.css",
               "node_modules/flag-icons/css/flag-icon.css",
               "node_modules/font-awesome/css/font-awesome.css",

@@ -25,6 +25,14 @@ describe('MappingService', () => {
         request.flush({adapters: []});
     });
 
+    it('discovers a bounded document sample using only the physical-source context', () => {
+        const source = {adapterId: 7, sourceEntityId: 30, sourceAllocationId: 60, adapterName: 'JSON', physicalName: 'customers'};
+        service.discoverDocumentSchema(source, 25).subscribe();
+        const request = http.expectOne('/api/discoverDocumentMappingSchema');
+        expect(request.request.body).toEqual({adapterId: 7, sourceEntityId: 30, sourceAllocationId: 60, sampleSize: 25});
+        request.flush({fields: [], sampledDocuments: 0});
+    });
+
     it('filters by target identity and preserves the selected physical source in drafts', () => {
         service.getMappings(undefined, 50).subscribe();
         let request = http.expectOne('/api/getMappings');

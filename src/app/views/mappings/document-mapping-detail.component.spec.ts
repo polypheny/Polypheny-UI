@@ -91,6 +91,33 @@ describe('DocumentMappingDetailComponent', () => {
         request.flush({mappings});
     }
 
+    it('saves manual field rules without requiring a name change and restores the saved rules', async () => {
+        const harness = await RouterTestingHarness.create('/views/mappings/document/31');
+        http.expectOne('/api/getMapping').flush(detail);
+        flushMappingList();
+        harness.detectChanges();
+        const component = harness.routeDebugElement.componentInstance as DocumentMappingDetailComponent;
+        component.rules.add();
+        component.rules.fields.at(0).patchValue({sourcePath: 'customer.name', action: 'COPY', targetPath: 'buyer.fullName'});
+        component.rules.add();
+        component.rules.fields.at(1).patchValue({sourcePath: 'amount', action: 'CONVERT', targetPath: 'payment.total', targetType: 'INTEGER'});
+        harness.detectChanges();
+        expect(component.canSaveNames).toBeTrue();
+        const documentRules = component.rules.value();
+        component.saveNames();
+        const request = http.expectOne('/api/updateDocumentMapping');
+        expect(request.request.body.documentRules).toEqual(documentRules);
+        expect(request.request.body.documentRules.fields.map(field => field.action)).toEqual(['COPY', 'CONVERT']);
+        request.flush({...detail, revision: 'rules-saved', documentRules});
+        flushMappingList();
+        harness.detectChanges();
+        expect(component.rules.value()).toEqual(documentRules);
+        expect(component.rules.changed).toBeFalse();
+        expect(component.canSaveNames).toBeFalse();
+        expect(harness.routeNativeElement.querySelector<HTMLInputElement>('input[aria-label="Source path for rule 1"]').value).toBe('customer.name');
+        expect(component.canDeactivate()).toBeTrue();
+    });
+
     it('shows the source, collection and one entire-document rule without a column editor', async () => {
         const harness = await RouterTestingHarness.create('/views/mappings/document/31');
         const request = http.expectOne('/api/getMapping');
@@ -109,9 +136,9 @@ describe('DocumentMappingDetailComponent', () => {
         expect(namespace.selectedOptions[0].text).toBe('reports');
         expect(collectionName(view)).toBe('archive');
         expect(view.querySelector('#document-shared-target-info')).toBeNull();
-        const rules = view.querySelector<HTMLSelectElement>('#document-mapping-rule');
-        expect(Array.from(rules.options, option => option.text)).toEqual(['Copy entire document']);
-        expect(rules.disabled).toBeFalse();
+        const mode = view.querySelector<HTMLInputElement>('input[value="ENTIRE_DOCUMENT"]');
+        expect(mode.checked).toBeTrue();
+        expect(mode.matches(':disabled')).toBeFalse();
         expect(view.querySelector('table')).toBeNull();
     });
 
@@ -185,7 +212,7 @@ describe('DocumentMappingDetailComponent', () => {
         flushMappingList();
         harness.detectChanges();
 
-        expect(harness.routeNativeElement.textContent).toContain('Copy entire document');
+        expect(harness.routeNativeElement.textContent).toContain('Unconfigured source fields pass through.');
     });
 
     it('saves both names with the current revision and displays the accepted names', async () => {
@@ -231,7 +258,7 @@ describe('DocumentMappingDetailComponent', () => {
         expect(view.querySelector('#document-mapping-name')).toBeNull();
         expect(view.querySelector('c-card-header').textContent).toContain('Archived customers');
         expect(collectionName(view)).toBe('customer_archive');
-        expect(view.textContent).toContain('Copy entire document');
+        expect(view.textContent).toContain('Unconfigured source fields pass through.');
         expect(sidebar.setNodes.calls.mostRecent().args[0][0].children[0].name).toBe('Archived customers');
         expect(getSnapshot).toHaveBeenCalledTimes(1);
     });
@@ -302,13 +329,11 @@ describe('DocumentMappingDetailComponent', () => {
         harness.detectChanges();
 
         const view = harness.routeNativeElement;
-        const notice = view.querySelector('#document-shared-target-info');
-        const link = notice.parentElement.querySelector('a');
-        expect(notice.textContent.trim()).toBe('This mapping uses a target collection shared by multiple sources. '
-            + 'The target information and mapping rules are fixed.');
+        const link = view.querySelector<HTMLAnchorElement>('.shared-target-info a');
+        expect(view.querySelector('#document-shared-target-info')).toBeNull();
         expect(view.querySelector<HTMLSelectElement>('#document-mapping-namespace').disabled).toBeTrue();
         expect(view.querySelector<HTMLInputElement>('#document-mapping-collection-name').disabled).toBeTrue();
-        expect(view.querySelector<HTMLSelectElement>('#document-mapping-rule').disabled).toBeTrue();
+        expect(view.querySelector<HTMLInputElement>('input[value="ENTIRE_DOCUMENT"]').matches(':disabled')).toBeTrue();
         expect(link.textContent.trim()).toBe('View all sources for this target');
         expect(link.getAttribute('href')).toBe('/views/schema-editing/reports.archive/mappings');
         link.click();

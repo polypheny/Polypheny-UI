@@ -40,7 +40,7 @@
 .metadata-grid p > span { font-weight: 700; flex-shrink: 0; }
 .source-object p { display: flex; gap: .25rem; }
 .definition-section { min-width: 0; max-width: 100%; }
-.definition-section:first-child { flex: 0 1 14rem; }
+.definition-section:first-child { flex: 0 1 auto; width: max-content; min-width: min(14rem, 100%); }
 .target-definition { flex: 0 1 22rem; }
 .target-definition.document-target { --mapping-label-width: 8.5rem; flex-basis: 24rem; }
 .field-row { display: grid; grid-template-columns: var(--mapping-label-width, 6.5rem) minmax(0, 1fr); align-items: start; gap: .5rem; }

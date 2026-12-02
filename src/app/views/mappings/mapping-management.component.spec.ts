@@ -324,7 +324,7 @@ describe('MappingManagementComponent', () => {
         expect(component.sourceError).toBe('Source unavailable');
         expect(component.visibleMappings.map(mapping => mapping.mappingId)).toEqual([31]);
         expect(component.canCreate).toBeFalse();
-        expect(fixture.nativeElement.querySelector('button[type="submit"]').disabled).toBeTrue();
+        expect(fixture.nativeElement.querySelector('button[type="submit"]')).toBeNull();
     });
 
     it('rejects invalid or incomplete physical source links without fetching mappings', () => {

@@ -17,12 +17,14 @@ import {DocumentMappingDetail, isDocumentMappingDetail, MappingError, mappingKin
 import {clearDocumentFieldErrors, DocumentMappingField, DocumentMappingValidation} from './document-mapping-validation';
 import {MappingSidebarService} from './mapping-sidebar.service';
 import {MappingCanDeactivate} from './mapping-unsaved-changes.guard';
+import {DocumentMappingRulesComponent} from './document-mapping-rules.component';
+import {clearDocumentRuleErrors, DocumentRulesEditor} from './document-mapping-rules';
 
 @Component({
     selector: 'app-document-mapping-detail',
     standalone: true,
     providers: [DocumentMappingValidation],
-    imports: [CommonModule, ReactiveFormsModule, RouterLink, AlertModule, ButtonModule, CardModule, FormModule, SpinnerModule, MappingDiscardDialogComponent],
+    imports: [CommonModule, ReactiveFormsModule, RouterLink, AlertModule, ButtonModule, CardModule, FormModule, SpinnerModule, MappingDiscardDialogComponent, DocumentMappingRulesComponent],
     templateUrl: './document-mapping-detail.component.html',
     styleUrls: ['./mapping-editor.component.scss']
 })
@@ -38,6 +40,7 @@ export class DocumentMappingDetailComponent implements OnInit, MappingCanDeactiv
     private readonly reload = new Subject<void>();
     private readonly reloadSidebar = new Subject<void>();
     readonly validation = inject(DocumentMappingValidation);
+    readonly rules = new DocumentRulesEditor();
     private adapterContextId: number | null = null;
     private returnTargetEntityId: number | null = null;
     private mappingListLink: (string | number)[] = ['/views/mappings'];
@@ -183,7 +186,7 @@ export class DocumentMappingDetailComponent implements OnInit, MappingCanDeactiv
 
     get canSaveNames(): boolean {
         return !!this.detail?.editable && !this.saving && this.saveError?.code !== 'REVISION'
-            && this.names.valid && this.hasChanges && !this.validation.loadingSummaries && !this.validation.summaryError
+            && this.names.valid && this.rules.form.valid && this.hasChanges && !this.validation.loadingSummaries && !this.validation.summaryError
             && !Object.keys(this.saveError?.fieldErrors ?? {}).length;
     }
 
@@ -201,6 +204,10 @@ export class DocumentMappingDetailComponent implements OnInit, MappingCanDeactiv
         return this.validation.fieldError(this.names.controls[field], field, this.detail, this.saveError);
     }
 
+    rulesChanged() {
+        this.saveError = clearDocumentRuleErrors(this.saveError);
+    }
+
     saveNames() {
         if (!this.canSaveNames) {
             return;
@@ -210,6 +217,7 @@ export class DocumentMappingDetailComponent implements OnInit, MappingCanDeactiv
         this.saveError = null;
         this.mappings.updateDocument({adapterId: current.adapterId, mappingId: current.mappingId,
             expectedRevision: current.revision, targetNamespaceId: this.names.controls.targetNamespaceId.value,
+            ...(this.rules.changed ? {documentRules: this.rules.value()} : {}),
             ...this.trimmedNames()}).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
             next: saved => {
                 if (this.detail !== current) {
@@ -260,14 +268,19 @@ export class DocumentMappingDetailComponent implements OnInit, MappingCanDeactiv
     }
 
     private resetNames() {
+        this.rules.reset(this.detail);
         this.names.reset({mappingName: this.detail.mappingName, logicalCollectionName: this.detail.logicalCollectionName,
             targetNamespaceId: this.detail.namespaceId});
+    }
+
+    get schemaSource() {
+        return this.detail ? {adapterId: this.detail.adapterId, mappingId: this.detail.mappingId, expectedRevision: this.detail.revision} : null;
     }
 
     private get hasChanges(): boolean {
         const {mappingName, logicalCollectionName} = this.trimmedNames();
         return !!this.detail && (mappingName !== this.detail.mappingName || logicalCollectionName !== this.detail.logicalCollectionName
-            || this.names.controls.targetNamespaceId.value !== this.detail.namespaceId);
+            || this.names.controls.targetNamespaceId.value !== this.detail.namespaceId || this.rules.changed);
     }
 
     get showCurrentNamespaceOption(): boolean {

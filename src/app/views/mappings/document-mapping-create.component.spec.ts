@@ -106,8 +106,7 @@ describe('DocumentMappingCreateComponent', () => {
         const namespace = view.querySelector<HTMLSelectElement>('#document-mapping-create-namespace');
         expect(namespace.disabled).toBeTrue();
         expect(Array.from(namespace.options, option => option.text)).toEqual(['files']);
-        const rule = view.querySelector<HTMLSelectElement>('#document-mapping-create-rule');
-        expect(Array.from(rule.options, option => option.text)).toEqual(['Copy entire document']);
+        expect(view.querySelector<HTMLInputElement>('input[value="ENTIRE_DOCUMENT"]').checked).toBeTrue();
         const breadcrumbs = setBreadcrumbs.calls.mostRecent().args[0];
         expect(breadcrumbs.map(item => item.name)).toEqual(['Adapters', 'json_source Mappings', 'Create Mapping']);
         expect(breadcrumbs[0].routerLink).toBe('/views/adapters');
@@ -153,6 +152,36 @@ describe('DocumentMappingCreateComponent', () => {
     });
 
     afterEach(() => http.verify());
+
+    it('submits selected field rules and keeps the draft when the backend rejects a rule', async () => {
+        const harness = await RouterTestingHarness.create('/views/mappings/document/create');
+        http.expectOne('/api/getMappings').flush({mappings: []});
+        http.expectOne('/api/getDocumentMappingSources').flush({sources: [source]});
+        http.expectOne('/api/getDocumentMappingDraft').flush(draft);
+        harness.detectChanges();
+        const component = harness.routeDebugElement.componentInstance as DocumentMappingCreateComponent;
+        component.rules.form.controls.mode.setValue('SELECTED_FIELDS');
+        component.rules.add();
+        component.rules.fields.at(0).patchValue({sourcePath: 'customer.name', targetPath: 'buyer.name'});
+        component.rules.add();
+        component.rules.fields.at(1).patchValue({sourcePath: 'amount', action: 'CONVERT', targetPath: 'payment.total', targetType: 'INTEGER'});
+        harness.detectChanges();
+        expect(component.canCreate).toBeTrue();
+        const documentRules = component.rules.value();
+        component.create();
+        const request = http.expectOne('/api/createDocumentMapping');
+        expect(request.request.body.documentRules).toEqual(documentRules);
+        expect(request.request.body.documentRules.fields.map(field => field.action)).toEqual(['COPY', 'CONVERT']);
+        request.flush({code: 'VALIDATION', message: 'Invalid target path', fieldErrors: {'rules.0.targetPath': 'Destination conflict'}},
+            {status: 400, statusText: 'Bad Request'});
+        harness.detectChanges();
+        expect(harness.routeNativeElement.textContent).toContain('Destination conflict');
+        expect(component.rules.value()).toEqual(documentRules);
+        expect(component.canCreate).toBeFalse();
+        component.rules.fields.at(0).patchValue({targetPath: 'buyer.fullName'});
+        harness.detectChanges();
+        expect(component.canCreate).toBeTrue();
+    });
 
     function select(harness: RouterTestingHarness, id: string, label: string) {
         const selectElement = harness.routeNativeElement.querySelector<HTMLSelectElement>(`#document-mapping-create-${id}`);
@@ -207,7 +236,7 @@ describe('DocumentMappingCreateComponent', () => {
             .map(option => option.textContent.trim());
         expect(names).toEqual(['files', 'reports']);
         expect(harness.routeNativeElement.querySelector<HTMLSelectElement>('#document-mapping-create-namespace').disabled).toBeFalse();
-        expect(harness.routeNativeElement.textContent).toContain('Copy entire document');
+        expect(harness.routeNativeElement.textContent).toContain('Unconfigured source fields pass through.');
         setCollection(harness, 'Customers');
         expect(harness.routeNativeElement.querySelector('#document-mapping-collection-error').textContent)
             .toContain('An entity with this name already exists in the namespace.');
@@ -244,7 +273,7 @@ describe('DocumentMappingCreateComponent', () => {
         harness.detectChanges();
         expect(harness.routeNativeElement.querySelector<HTMLSelectElement>('#document-mapping-namespace').selectedOptions[0].text).toBe('reports');
         expect(harness.routeNativeElement.querySelector<HTMLInputElement>('#document-mapping-collection-name').value).toBe('customer_archive');
-        expect(harness.routeNativeElement.textContent).toContain('Copy entire document');
+        expect(harness.routeNativeElement.textContent).toContain('Unconfigured source fields pass through.');
     });
 
     it('uses the exact source from a source-filtered link and preserves target settings when reloading a stale draft', async () => {
@@ -312,9 +341,7 @@ describe('DocumentMappingCreateComponent', () => {
         harness.detectChanges();
 
         const view = harness.routeNativeElement;
-        const notice = view.querySelector('#document-existing-target-info');
-        expect(notice.textContent.trim()).toBe('This mapping uses an existing target collection. Its namespace, name, and mapping rules are fixed.');
-        expect(notice.previousElementSibling).toBe(view.querySelector('[aria-label="Target"]'));
+        expect(view.querySelector('#document-existing-target-info')).toBeNull();
         expect(view.querySelector<HTMLSelectElement>('#document-mapping-create-namespace').disabled).toBeTrue();
         const collection = view.querySelector<HTMLInputElement>('#document-mapping-create-collection');
         expect(collection.disabled).toBeTrue();
