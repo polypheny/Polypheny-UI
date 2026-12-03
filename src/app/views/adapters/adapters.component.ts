@@ -271,10 +271,9 @@ export class AdaptersComponent implements OnInit, OnDestroy {
     async initDeployModal(adapter: AdapterTemplateModel) {
         this.activeMode.set(null);
 
-        // if we only have one mode we directly set it
         if (adapter.modes.length === 0) {
             this.activeMode.set(DeployMode.ALL);
-        } else if (adapter.modes.length === 1) {
+        } else if (adapter.modes.length === 1 && !adapter.presets?.length) {
             this.activeMode.set(adapter.modes[0]);
         }
 
