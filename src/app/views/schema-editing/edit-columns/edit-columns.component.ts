@@ -1108,8 +1108,9 @@ export class EditColumnsComponent implements OnInit, OnDestroy {
             const i = this.newIndexForm.value;
             const indexOptions: {[key: string]: string} = {};
             for (const param of this.selectedIndexMethodParams) {
-                if (i[param.name] != null && i[param.name] !== '') {
-                    indexOptions[param.name] = String(i[param.name]);
+                const value = i[param.name];
+                if (value != null && value !== '') {
+                    indexOptions[param.name] = String(param.type === 'INTEGER' ? Number(value) : value);
                 }
             }
             const index = new IndexModel(
@@ -1400,7 +1401,7 @@ export class EditColumnsComponent implements OnInit, OnDestroy {
                 control = new UntypedFormControl(value, c => this.validOptionsForParam(param).includes(c.value) ? null : {option: true});
             } else if (param.type === 'INTEGER') {
                 control = new UntypedFormControl(param.defaultValue ?? null, [
-                    Validators.pattern(/^-?\d+$/), Validators.min(-2147483648), Validators.max(2147483647)
+                    Validators.pattern(/^[+-]?\d+$/), Validators.min(-2147483648), Validators.max(2147483647)
                 ]);
             } else {
                 control = new UntypedFormControl(param.defaultValue ?? null);

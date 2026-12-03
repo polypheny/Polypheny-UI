@@ -343,7 +343,7 @@ export class AdaptersComponent implements OnInit, OnDestroy {
     }
 
     deploy() {
-        if (!this.editingAvailableAdapterForm.valid) {
+        if (this.deploying || this.handshaking || !this.editingAvailableAdapterForm?.valid) {
             return;
         }
         const deploy = new AdapterModel(this.editingAvailableAdapterForm.controls['uniqueName'].value, this.adapter().adapterName, new PolyMap(), this.adapter().persistent, this.adapter().type, this.activeMode());
@@ -376,8 +376,9 @@ export class AdaptersComponent implements OnInit, OnDestroy {
         if (deploy.settings.hasOwnProperty('method') && deploy.settings['method'].defaultValue === 'link') {
             // secure deploy
             this.handshaking = true;
-            this._crud.pathAccess(new PathAccessRequest(deploy.name, deploy.settings['directoryName'].defaultValue)).subscribe(
-                res => {
+            this.data = null;
+            this._crud.pathAccess(new PathAccessRequest(deploy.name, deploy.settings['directoryName'].defaultValue)).subscribe({
+                next: res => {
                     const id = <String>res;
                     this.accessId = id;
                     deploy.settings['access'] = id;
@@ -386,8 +387,12 @@ export class AdaptersComponent implements OnInit, OnDestroy {
                         // file is already placed
                         this.continueSecureDeploy(fd);
                     }
+                },
+                error: () => {
+                    this.handshaking = false;
+                    this._toast.error('Could not check path access');
                 }
-            );
+            });
 
         } else {
             // normal deploy
@@ -397,6 +402,9 @@ export class AdaptersComponent implements OnInit, OnDestroy {
     }
 
     continueSecureDeploy(formdata: FormData = new FormData()) {
+        if (!this.handshaking || !this.data || this.deploying) {
+            return;
+        }
         this.handshaking = false;
         this.startDeploying(this.data.deploy, formdata);
     }

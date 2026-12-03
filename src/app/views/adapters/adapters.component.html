@@ -188,7 +188,7 @@
                         <strong>Quick Deploy</strong>
                     </c-col>
                     <c-col *ngFor="let preset of adapterPresets()" [xs]="6" class="text-center">
-                        <button cButton size="lg" color="primary" class="w-100"
+                        <button cButton size="lg" color="primary" class="w-100" [disabled]="deploying || handshaking"
                                 (click)="applyPreset(preset)">
                             {{ preset.name }}
                         </button>

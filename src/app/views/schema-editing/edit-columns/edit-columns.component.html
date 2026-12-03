@@ -722,7 +722,7 @@
                                                 </select>
                                                 <input *ngIf="param.type === 'INTEGER'"
                                                        [id]="param.name"
-                                                       type="number"
+                                                       type="text" inputmode="numeric"
                                                        class="form-control form-control-sm"
                                                        [class.is-invalid]="newIndexForm.controls[param.name].invalid"
                                                        [formControlName]="param.name">

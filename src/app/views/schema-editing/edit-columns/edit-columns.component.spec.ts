@@ -1,6 +1,7 @@
-import {signal} from '@angular/core';
-import {discardPeriodicTasks, fakeAsync, TestBed} from '@angular/core/testing';
-import {Validators} from '@angular/forms';
+import {CommonModule} from '@angular/common';
+import {NO_ERRORS_SCHEMA, signal} from '@angular/core';
+import {ComponentFixture, discardPeriodicTasks, fakeAsync, TestBed, tick} from '@angular/core/testing';
+import {FormsModule, ReactiveFormsModule, Validators} from '@angular/forms';
 import {Router} from '@angular/router';
 import {EMPTY} from 'rxjs';
 import {IndexMethodModel, IndexParameterModel} from '../../../components/data-view/models/result-set.model';
@@ -8,6 +9,7 @@ import {ToasterService} from '../../../components/toast-exposer/toaster.service'
 import {ColumnModel, DeployMode, NamespaceModel} from '../../../models/catalog.model';
 import {CatalogService} from '../../../services/catalog.service';
 import {ConfigService} from '../../../services/config.service';
+import {ValuePipe} from '../../../pipes/pipes';
 import {CrudService} from '../../../services/crud.service';
 import {DbmsTypesService} from '../../../services/dbms-types.service';
 import {WebuiSettingsService} from '../../../services/webui-settings.service';
@@ -15,6 +17,7 @@ import {AdapterModel, AdapterType} from '../../adapters/adapter.model';
 import {EditColumnsComponent} from './edit-columns.component';
 
 describe('EditColumnsComponent index creation', () => {
+    let fixture: ComponentFixture<EditColumnsComponent>;
     let component: EditColumnsComponent;
     let createIndex: jasmine.Spy;
 
@@ -68,20 +71,34 @@ describe('EditColumnsComponent index creation', () => {
         spyOn(window, 'WebSocket');
         createIndex = jasmine.createSpy('createIndex').and.returnValue(EMPTY);
         TestBed.configureTestingModule({
-            declarations: [EditColumnsComponent],
+            declarations: [EditColumnsComponent, ValuePipe],
+            imports: [CommonModule, FormsModule, ReactiveFormsModule],
+            schemas: [NO_ERRORS_SCHEMA],
             teardown: {destroyAfterEach: true},
             providers: [
-                {provide: CrudService, useValue: {createIndex, getIndexes: () => EMPTY, getNameValidator: () => Validators.required}},
-                {provide: CatalogService, useValue: {listener: signal(null), getColumns: () => columns, getPrimaryKey: () => null}},
-                {provide: DbmsTypesService, useValue: {getTypes: () => EMPTY}},
+                {provide: CrudService, useValue: {
+                    createIndex, getIndexes: () => EMPTY, getNameValidator: () => Validators.required,
+                    getPartitionTypes: () => EMPTY, getGeneratedNames: () => EMPTY, getValidationClass: () => ''
+                }},
+                {provide: CatalogService, useValue: {
+                    listener: signal({getConstraints: () => []}), getColumns: () => columns, getPrimaryKey: () => null,
+                    getSynchronizedSourceFullName: () => null, supportsIdentityColumns: () => false,
+                    getAdapter: () => null, getAllocColumns: () => [], getAllocsOfPlacement: () => []
+                }},
+                {provide: DbmsTypesService, useValue: {
+                    getTypes: () => EMPTY, supportsPrecision: () => false, supportsScale: () => false,
+                    numericTypes: () => [], booleanTypes: () => []
+                }},
                 {provide: ConfigService, useValue: {getConfig: () => EMPTY}},
                 {provide: WebuiSettingsService, useValue: {getConnection: () => 'ws://localhost/', getSetting: () => 10000}},
                 {provide: Router, useValue: {}},
                 {provide: ToasterService, useValue: {}}
             ]
-        }).overrideTemplate(EditColumnsComponent, '');
-        const fixture = TestBed.createComponent(EditColumnsComponent);
+        });
+        fixture = TestBed.createComponent(EditColumnsComponent);
         component = fixture.componentInstance;
+        fixture.componentRef.setInput('currentTab', 'index');
+        fixture.componentRef.setInput('placements', signal(null));
         fixture.componentRef.setInput('namespace', signal(new NamespaceModel(2, 'public')));
         fixture.componentRef.setInput('entityIn', {id: 7, modifiable: true});
         TestBed.flushEffects();
@@ -154,6 +171,45 @@ describe('EditColumnsComponent index creation', () => {
         component.newIndexForm.controls.m.setValue(24);
         expectRequest('hnsw', [2], {metric: 'L2', m: '24', ef_construction: '64'});
     });
+
+    it('preserves invalid INTEGER input on blur, omits a cleared value and submits a corrected integer', fakeAsync(() => {
+        const store = component.selectedStoreForIndex;
+        fixture.componentRef.setInput('stores', signal([store]));
+        fixture.componentRef.setInput('placements', signal([{adapterId: store.id}]));
+        fixture.componentRef.setInput('addableStores', signal([]));
+        fixture.detectChanges();
+        tick();
+        component.onIndexColumnChange('embedding', true);
+        fixture.detectChanges();
+        tick();
+        const field: HTMLInputElement = fixture.nativeElement.querySelector('#m');
+        const submit: HTMLButtonElement = field.form.querySelector('button[type=submit]');
+
+        function enterAndSubmit(value: string) {
+            field.focus();
+            field.value = value;
+            field.dispatchEvent(new Event('input'));
+            field.blur();
+            submit.click();
+            fixture.detectChanges();
+        }
+
+        enterAndSubmit('1e');
+        expect(createIndex).not.toHaveBeenCalled();
+        expect(field.value).toBe('1e');
+        expect(field.classList.contains('is-invalid')).toBe(true);
+
+        enterAndSubmit('');
+        expect(createIndex).toHaveBeenCalledOnceWith(jasmine.objectContaining({
+            options: {metric: 'L2', ef_construction: '64'}
+        }));
+        createIndex.calls.reset();
+
+        enterAndSubmit('+0024');
+        expect(createIndex).toHaveBeenCalledOnceWith(jasmine.objectContaining({
+            options: {metric: 'L2', m: '24', ef_construction: '64'}
+        }));
+    }));
 
     it('omits a cleared INTEGER parameter so the store can use its default', () => {
         component.onIndexColumnChange('embedding', true);
