@@ -1,7 +1,19 @@
 import {Component, computed, effect, HostListener, inject, Injector, input, Input, OnDestroy, OnInit, signal, Signal, WritableSignal} from '@angular/core';
 import * as $ from 'jquery';
 import {CrudService, IdentityAction} from '../../../services/crud.service';
-import {FieldType, IndexMethodModel, IndexModel, ModifyPartitionRequest, PartitionFunctionModel, PartitioningRequest, PolyType, RelationalResult, TableConstraint, UiColumnDefinition} from '../../../components/data-view/models/result-set.model';
+import {
+    FieldType,
+    IndexMethodModel,
+    IndexModel,
+    IndexParameterModel,
+    ModifyPartitionRequest,
+    PartitionFunctionModel,
+    PartitioningRequest,
+    PolyType,
+    RelationalResult,
+    TableConstraint,
+    UiColumnDefinition
+} from '../../../components/data-view/models/result-set.model';
 import {ToastDuration, ToasterService} from '../../../components/toast-exposer/toaster.service';
 import {UntypedFormControl, UntypedFormGroup, Validators} from '@angular/forms';
 import {ColumnRequest, ConstraintRequest, EditTableRequest, MaterializedRequest, Method, RefreshRequest} from '../../../models/ui-request.model';
@@ -126,7 +138,7 @@ export class EditColumnsComponent implements OnInit, OnDestroy {
     readonly indexHeaders: WritableSignal<string[]> = signal([]);
     readonly indexDefinitions: WritableSignal<string[][]> = signal([]);
     readonly hasPolyIndex = computed(() => this.indexDefinitions().some(idx => idx[2] === 'Polypheny-DB'));
-    newIndexCols = new Map<string, boolean>();
+    readonly newIndexCols = new Set<string>();
     selectedStoreForIndex: AdapterModel;
     newIndexForm: UntypedFormGroup;
     indexSubmitted = false;
@@ -171,9 +183,9 @@ export class EditColumnsComponent implements OnInit, OnDestroy {
     constructor(private injector: Injector) {
         this.newIndexForm = new UntypedFormGroup({
             name: new UntypedFormControl('', this._crud.getNameValidator()),
-            method: new UntypedFormControl('')
+            method: new UntypedFormControl('', Validators.required)
         });
-
+        this.subscriptions.add(this.newIndexForm.controls['method'].valueChanges.subscribe(() => this.resetIndexParameters()));
 
         this.oldColumns = computed(() => {
             const catalog = this._catalog.listener();
@@ -209,7 +221,7 @@ export class EditColumnsComponent implements OnInit, OnDestroy {
             const entity = this.entity();
             const colValues = Array.from(oldColumns.values());
 
-            this.newIndexCols = new Map(colValues.map(c => [c.name, false]));
+            this.newIndexCols.clear();
             this.partitioningRequest.column = colValues.length > 0 ? colValues[0].name : '';
             this.newPrimaryKey = Array.from(oldColumns.values()).map(x => Object.assign({}, x));
         });
@@ -243,7 +255,7 @@ export class EditColumnsComponent implements OnInit, OnDestroy {
             }
             let locations = Array.from(stores).filter(store => placements.includes(store.id));
             if (this.isPolyIndexEnabled()) {
-                const adapterModel = new AdapterModel('Polypheny-DB', 'POLYPHENY', new Map(), false, AdapterType.SOURCE, DeployMode.ALL);
+                const adapterModel = new AdapterModel('Polypheny-DB', 'POLYPHENY', new Map(), false, AdapterType.SOURCE, DeployMode.ALL );
                 adapterModel.indexMethods = [new IndexMethodModel('hash', 'Hash')];
                 locations = [adapterModel, ...locations];
             }
@@ -263,25 +275,11 @@ export class EditColumnsComponent implements OnInit, OnDestroy {
                     this.subscribeMaterializedInfo();
                 }
             }
-
-            this.initNewIndexValues();
         });
 
         this.subscribeIndexes();
 
-        effect(() => {
-            if (!this.availableStoresForIndexes || !this.availableStoresForIndexes()) {
-                return;
-            }
-            const stores = this.availableStoresForIndexes();
-
-            if (stores?.length > 0) {
-                this.selectedStoreForIndex = stores[0];
-                this.newIndexForm.controls['method'].setValue(this.selectedStoreForIndex.indexMethods[0].name);
-            } else {
-                this.selectedStoreForIndex = null;
-            }
-        }, {injector: this.injector});
+        effect(() => this.initNewIndexValues(), {injector: this.injector});
 
         this._config.getConfig('runtime/uniqueConstraintEnforcement').subscribe(res => {
             this.isUniqueConstraintEnforced = res.value;
@@ -833,21 +831,19 @@ export class EditColumnsComponent implements OnInit, OnDestroy {
 
 
     initNewIndexValues() {
-        const availableStores = this.availableStoresForIndexes;
-        if (availableStores()?.length > 0) {
-            this.selectedStoreForIndex = availableStores()[0];
-            if (this.selectedStoreForIndex.indexMethods && this.selectedStoreForIndex.indexMethods.length > 0) {
-                this.newIndexForm.controls['method'].setValue(this.selectedStoreForIndex.indexMethods[0].name);
-            }
-        } else {
-            this.selectedStoreForIndex = null;
-            this.newIndexForm.controls['method'].setValue('');
-        }
+        const stores = this.availableStoresForIndexes();
+        const store = stores.find(s => s.id === this.selectedStoreForIndex?.id) ?? stores[0] ?? null;
+        this.onSelectingIndexStore(store);
     }
 
     onSelectingIndexStore(store: AdapterModel) {
+        const storeChanged = store !== this.selectedStoreForIndex;
         this.selectedStoreForIndex = store;
-        this.newIndexForm.controls['method'].setValue(store.indexMethods[0].name);
+        const vector = this.selectedIndexColumns.find(col => this.isVectorColumn(col));
+        if (vector) {
+            this.restrictIndexColumns(vector);
+        }
+        this.syncIndexMethod(storeChanged);
     }
 
     initPlacementModal(method: Method, placement: AllocationPlacementModel) {
@@ -1104,18 +1100,29 @@ export class EditColumnsComponent implements OnInit, OnDestroy {
             return;
         }
         this.indexSubmitted = true;
-        const newCols: number[] = [];
-        for (const [k, v] of Object.entries(this.newIndexCols)) {
-            if (v) {
-                newCols.push(this.oldColumns().get(k)?.id);
-            }
-        }
+        const newCols = this.selectedIndexColumns.map(col => col.id);
         if (this.newIndexForm.controls['method'].valid && this.newIndexForm.controls['name'].errors && newCols.length > 0) {
             this.newIndexForm.controls['name'].setValue(this.proposedIndexName);
         }
         if (this.newIndexForm.valid && newCols.length > 0 && this.selectedStoreForIndex != null) {
             const i = this.newIndexForm.value;
-            const index = new IndexModel(this.namespace().id, this.entity().id, i.name, this.selectedStoreForIndex.name, i.method, newCols);
+            const indexOptions: {[key: string]: string} = {};
+            for (const param of this.selectedIndexMethodParams) {
+                const value = i[param.name];
+                if (value != null && value !== '') {
+                    indexOptions[param.name] = String(param.type === 'INTEGER' ? Number(value) : value);
+                }
+            }
+            const index = new IndexModel(
+                this.namespace().id,
+                this.entity().id,
+                i.name,
+                this.selectedStoreForIndex.name,
+                i.method,
+                newCols,
+                indexOptions
+            );
+
             this.addingIndex = true;
             this._crud.createIndex(index).subscribe({
                 next: (res: RelationalResult) => {
@@ -1123,8 +1130,8 @@ export class EditColumnsComponent implements OnInit, OnDestroy {
 
                         this.getGeneratedNames();
                         this.newIndexForm.reset({name: '', method: ''});
+                        this.newIndexCols.clear();
                         this.initNewIndexValues();
-                        this.newIndexCols = new Map(Array.from(this.oldColumns().values()).map(c => [c.name, false]));
                         this.indexSubmitted = false;
                     } else {
                         this._toast.exception(res, 'Could not create index:');
@@ -1360,5 +1367,108 @@ export class EditColumnsComponent implements OnInit, OnDestroy {
 
     setTab(tab: Tabs) {
         this._router.navigate(['/views/schema-editing/', this.currentRoute(), tab]).then();
+    }
+
+    get selectedIndexMethodParams(): IndexParameterModel[] {
+        if (!this.selectedStoreForIndex || !this.newIndexForm) {
+            return [];
+        }
+        const methodName = this.newIndexForm.controls['method']?.value;
+        const method = this.selectedStoreForIndex.indexMethods?.find(m => m.name === methodName);
+        return method?.parameters || [];
+    }
+
+    validOptionsForParam(param: IndexParameterModel): string[] {
+        const options = param.options ?? [];
+        if (param.name !== 'metric' || param.type !== 'ENUM') {
+            return options;
+        }
+        const isBitVector = this.selectedIndexColumns.some(col => this.isVectorColumn(col) && col.dataType === 'BOOLEAN');
+        return options.filter(option => (option === 'HAMMING' || option === 'JACCARD') === isBitVector);
+    }
+
+    private resetIndexParameters() {
+        for (const name of Object.keys(this.newIndexForm.controls)) {
+            if (name !== 'name' && name !== 'method') {
+                this.newIndexForm.removeControl(name);
+            }
+        }
+        for (const param of this.selectedIndexMethodParams) {
+            let control: UntypedFormControl;
+            if (param.type === 'ENUM') {
+                const options = this.validOptionsForParam(param);
+                const value = options.includes(param.defaultValue) ? param.defaultValue : options[0] ?? null;
+                control = new UntypedFormControl(value, c => this.validOptionsForParam(param).includes(c.value) ? null : {option: true});
+            } else if (param.type === 'INTEGER') {
+                control = new UntypedFormControl(param.defaultValue ?? null, [
+                    Validators.pattern(/^[+-]?\d+$/), Validators.min(-2147483648), Validators.max(2147483647)
+                ]);
+            } else {
+                control = new UntypedFormControl(param.defaultValue ?? null);
+            }
+            this.newIndexForm.addControl(param.name, control);
+        }
+    }
+
+    private isVectorColumn(col: UiColumnDefinition): boolean {
+        return col.collectionsType === 'ARRAY' && col.dimension === 1 && col.cardinality > 0
+            && col.elementsNullable === false && ['FLOAT', 'REAL', 'BOOLEAN'].includes(col.dataType);
+    }
+
+    private get selectedIndexColumns(): UiColumnDefinition[] {
+        const columns = this.oldColumns();
+        return Array.from(this.newIndexCols, name => columns.get(name)).filter(col => !!col);
+    }
+
+    private get vectorIndexMethods(): IndexMethodModel[] {
+        return this.selectedStoreForIndex?.indexMethods?.filter(method => method.category === 'VECTOR') ?? [];
+    }
+
+    get availableIndexMethods(): IndexMethodModel[] {
+        const vectorMethods = this.vectorIndexMethods;
+        if (vectorMethods.length && this.selectedIndexColumns.some(col => this.isVectorColumn(col))) {
+            return vectorMethods;
+        }
+        return this.selectedStoreForIndex?.indexMethods?.filter(method => method.category !== 'VECTOR') ?? [];
+    }
+
+    onIndexColumnChange(columnName: string, checked: boolean) {
+        if (checked) {
+            this.newIndexCols.add(columnName);
+            this.restrictIndexColumns(this.oldColumns().get(columnName));
+        } else {
+            this.newIndexCols.delete(columnName);
+        }
+        this.syncIndexMethod();
+    }
+
+    private restrictIndexColumns(selected: UiColumnDefinition) {
+        if (!selected || !this.vectorIndexMethods.length) {
+            return;
+        }
+        const useVectorIndex = this.isVectorColumn(selected);
+        for (const col of this.selectedIndexColumns) {
+            if (col.name !== selected.name && (useVectorIndex || this.isVectorColumn(col))) {
+                this.newIndexCols.delete(col.name);
+            }
+        }
+    }
+
+    private syncIndexMethod(storeChanged = false) {
+        const control = this.newIndexForm.controls['method'];
+        const methods = this.availableIndexMethods;
+        if (!methods.some(method => method.name === control.value)) {
+            control.setValue(methods[0]?.name ?? '');
+        } else if (storeChanged) {
+            this.resetIndexParameters();
+        } else {
+            for (const param of this.selectedIndexMethodParams.filter(p => p.type === 'ENUM')) {
+                const parameter = this.newIndexForm.controls[param.name];
+                const options = this.validOptionsForParam(param);
+                if (!options.includes(parameter.value)) {
+                    parameter.setValue(options.includes(param.defaultValue) ? param.defaultValue : options[0] ?? null);
+                }
+            }
+        }
     }
 }

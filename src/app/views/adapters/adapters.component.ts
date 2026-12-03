@@ -7,7 +7,7 @@ import {AbstractControl, FormGroup, UntypedFormBuilder, UntypedFormControl, Unty
 import {PathAccessRequest, RelationalResult} from '../../components/data-view/models/result-set.model';
 import {Subscription} from 'rxjs';
 import {CatalogService} from '../../services/catalog.service';
-import {AdapterSettingModel, AdapterTemplateModel, DeployMode} from '../../models/catalog.model';
+import {AdapterPresetModel, AdapterSettingModel, AdapterTemplateModel, DeployMode} from '../../models/catalog.model';
 import {LeftSidebarService} from '../../components/left-sidebar/left-sidebar.service';
 
 @Component({
@@ -84,6 +84,20 @@ export class AdaptersComponent implements OnInit, OnDestroy {
 
     private readonly files = new Map<string, File>();
 
+    pendingPresetOverrides;
+
+    showManualModes = false;
+
+    readonly adapterPresets = computed(() =>
+        this.adapter()?.presets ?? []
+    );
+
+
+    applyPreset(preset: AdapterPresetModel) {
+        this.pendingPresetOverrides = preset.settings;
+        this.setMode(preset.mode);
+    }
+
 
     readonly positionOrder = () => {
         return (a, b) => {
@@ -144,7 +158,11 @@ export class AdaptersComponent implements OnInit, OnDestroy {
                 fc['uniqueName'] = new UntypedFormControl(adapter.uniqueName, [Validators.required, Validators.pattern(this._crud.getAdapterNameValidationRegex()), validateUniqueName([...this.stores(), ...this.sources()].filter(a => a.name !== adapter.uniqueName))]);
                 this.editingAdapterForm = new UntypedFormGroup(fc);
             }
-
+            if (this.pendingPresetOverrides) {
+                this.editingAvailableAdapterForm.patchValue(this.pendingPresetOverrides);
+                this.pendingPresetOverrides = null;
+                this.deploy();
+            }
         }, {injector: this.injector});
     }
 
@@ -172,6 +190,8 @@ export class AdaptersComponent implements OnInit, OnDestroy {
         this.activeMode.set(null);
         this.settingHeaders = null;
         this.fileLabel = 'Choose File';
+        this.showManualModes = false;
+        this.pendingPresetOverrides = null;
     }
 
     initAdapterSettingsConfigureModal(adapter: AdapterModel) {
@@ -251,10 +271,9 @@ export class AdaptersComponent implements OnInit, OnDestroy {
     async initDeployModal(adapter: AdapterTemplateModel) {
         this.activeMode.set(null);
 
-        // if we only have one mode we directly set it
         if (adapter.modes.length === 0) {
             this.activeMode.set(DeployMode.ALL);
-        } else if (adapter.modes.length === 1) {
+        } else if (adapter.modes.length === 1 && !adapter.presets?.length) {
             this.activeMode.set(adapter.modes[0]);
         }
 
@@ -324,7 +343,7 @@ export class AdaptersComponent implements OnInit, OnDestroy {
     }
 
     deploy() {
-        if (!this.editingAvailableAdapterForm.valid) {
+        if (this.deploying || this.handshaking || !this.editingAvailableAdapterForm?.valid) {
             return;
         }
         const deploy = new AdapterModel(this.editingAvailableAdapterForm.controls['uniqueName'].value, this.adapter().adapterName, new PolyMap(), this.adapter().persistent, this.adapter().type, this.activeMode());
@@ -357,8 +376,9 @@ export class AdaptersComponent implements OnInit, OnDestroy {
         if (deploy.settings.hasOwnProperty('method') && deploy.settings['method'].defaultValue === 'link') {
             // secure deploy
             this.handshaking = true;
-            this._crud.pathAccess(new PathAccessRequest(deploy.name, deploy.settings['directoryName'].defaultValue)).subscribe(
-                res => {
+            this.data = null;
+            this._crud.pathAccess(new PathAccessRequest(deploy.name, deploy.settings['directoryName'].defaultValue)).subscribe({
+                next: res => {
                     const id = <String>res;
                     this.accessId = id;
                     deploy.settings['access'] = id;
@@ -367,8 +387,12 @@ export class AdaptersComponent implements OnInit, OnDestroy {
                         // file is already placed
                         this.continueSecureDeploy(fd);
                     }
+                },
+                error: () => {
+                    this.handshaking = false;
+                    this._toast.error('Could not check path access');
                 }
-            );
+            });
 
         } else {
             // normal deploy
@@ -378,6 +402,9 @@ export class AdaptersComponent implements OnInit, OnDestroy {
     }
 
     continueSecureDeploy(formdata: FormData = new FormData()) {
+        if (!this.handshaking || !this.data || this.deploying) {
+            return;
+        }
         this.handshaking = false;
         this.startDeploying(this.data.deploy, formdata);
     }
@@ -606,16 +633,18 @@ class Adapter {
     persistent: boolean;
     modes: DeployMode[];
     mode: DeployMode;
+    presets: AdapterPresetModel[];
     task: Task;
     type: AdapterType;
     settings: Map<string, MergedSetting>;
 
-    constructor(uniqueName: string, adapterName: string, persistent: boolean, modes: DeployMode[], type: AdapterType, settings: Map<string, MergedSetting>, task: Task) {
+    constructor(uniqueName: string, adapterName: string, persistent: boolean, modes: DeployMode[], presets: AdapterPresetModel[], type: AdapterType, settings: Map<string, MergedSetting>, task: Task) {
         this.uniqueName = uniqueName;
         this.settings = settings;
         this.adapterName = adapterName;
         this.persistent = persistent;
         this.modes = modes;
+        this.presets = presets;
         this.task = task;
         this.type = type;
     }
@@ -631,7 +660,7 @@ class Adapter {
 
             settings.set(template.name, val);
         }
-        return new Adapter(current === null ? '' : current.name, adapter.adapterName, adapter.persistent, adapter.modes, adapter.adapterType, settings, task);
+        return new Adapter(current === null ? '' : current.name, adapter.adapterName, adapter.persistent, adapter.modes, adapter.presets ?? [], adapter.adapterType, settings, task);
     }
 }
 

@@ -290,7 +290,8 @@ export class IndexModel {
         private name: string,
         private storeUniqueName: string,
         private method: string,
-        private columnIds: number[]
+        private columnIds: number[],
+        private options: {[key: string]: string} = {}
     ) {
     }
 }
@@ -339,11 +340,21 @@ export class PlacementFieldsModel {
 export class IndexMethodModel {
     name: string;
     displayName: string;
+    category: string;
+    parameters: IndexParameterModel[];
 
     constructor(name: string, displayName: string) {
         this.name = name;
         this.displayName = displayName;
     }
+}
+
+export class IndexParameterModel {
+    name: string;
+    displayName: string;
+    type: string;
+    options: string[];
+    defaultValue: string;
 }
 
 /**
