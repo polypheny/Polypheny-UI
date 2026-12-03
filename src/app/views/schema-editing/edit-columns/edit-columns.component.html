@@ -724,21 +724,23 @@
                                                        [id]="param.name"
                                                        type="number"
                                                        class="form-control form-control-sm"
+                                                       [class.is-invalid]="newIndexForm.controls[param.name].invalid"
                                                        [formControlName]="param.name">
+                                                <div *ngIf="param.type === 'INTEGER'" class="invalid-feedback">Enter a 32-bit integer.</div>
                                             </div>
                                         </ng-container>
                                     </div>
                                 </div>
                                 <div class="constraint-columns">
                                     <div class="form-check form-check-inline"
-                                         *ngFor="let c of newIndexCols | keyvalue; let j=index">
+                                         *ngFor="let c of oldColumns() | keyvalue; let j=index">
                                         <input type="checkbox" class="form-check-input" [id]="'indexCol'+j"
-                                               [(ngModel)]="newIndexCols[c.key]" [ngModelOptions]="{standalone: true}" (ngModelChange)="onIndexColumnChange(c.key, $event)">
+                                               [ngModel]="newIndexCols.has(c.key)" [ngModelOptions]="{standalone: true}" (ngModelChange)="onIndexColumnChange(c.key, $event)">
                                         <label class="form-check-label" [for]="'indexCol'+j">{{ c.key }}</label>
                                     </div>
                                     <button cButton type="submit" class="btn btn-primary btn-sm"
                                             [ngClass]="{'progress-bar-striped progress-bar-animated': addingIndex}"
-                                            [disabled]="addingIndex || !availableStoresForIndexes || availableStoresForIndexes()?.length == 0">
+                                            [disabled]="addingIndex || !availableIndexMethods.length">
                                         create
                                     </button>
                                 </div>
