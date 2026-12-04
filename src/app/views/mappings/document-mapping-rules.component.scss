@@ -28,12 +28,14 @@
 }
 
 .field-rules {
-    min-width: 700px;
+    width: 100%;
+    min-width: 800px;
+    table-layout: fixed;
 
+    col.rule-action { width: 168px; }
+    col.remove-rule { width: 88px; }
     th, td { vertical-align: top; }
-    td:first-child, td:nth-last-child(3) { min-width: 180px; }
-    td:nth-last-child(2) { min-width: 170px; }
-    td:last-child { width: 1%; white-space: nowrap; }
+    td:last-child { white-space: nowrap; }
 }
 
 .type-parameters {

@@ -33,6 +33,13 @@
     </div>
     <div class="table-responsive" *ngIf="editor.fields.length">
         <table class="table field-rules" formArrayName="fields" aria-label="Document field rules">
+            <colgroup>
+                <col>
+                <col class="rule-action">
+                <col>
+                <col>
+                <col class="remove-rule">
+            </colgroup>
             <thead><tr>
                 <th scope="col">Source path</th>
                 <th scope="col">Action</th>
@@ -43,15 +50,17 @@
             <tbody *ngFor="let row of editor.fields.controls; let i = index" [formGroupName]="i">
                 <tr>
                     <td>
-                        <app-document-source-path [control]="row.controls.sourcePath" [fields]="schema?.fields || []" [disabled]="disabled"
+                        <span *ngIf="row.controls.type.value === 'DOCUMENT_SET_CONSTANT'">—</span>
+                        <app-document-source-path *ngIf="row.controls.type.value !== 'DOCUMENT_SET_CONSTANT'" [control]="row.controls.sourcePath" [fields]="schema?.fields || []" [disabled]="disabled"
                                                   [label]="'Source path for rule ' + (i + 1)" [invalid]="!!editor.error(i, 'sourcePath', serverError)"></app-document-source-path>
-                        <div class="invalid-feedback d-block" *ngIf="row.controls.sourcePath.value.trim() && editor.error(i, 'sourcePath', serverError) as error">{{ error }}</div>
+                        <div class="invalid-feedback d-block" *ngIf="row.controls.type.value !== 'DOCUMENT_SET_CONSTANT' && row.controls.sourcePath.value.trim() && editor.error(i, 'sourcePath', serverError) as error">{{ error }}</div>
                     </td>
                     <td>
                         <select cSelect formControlName="type" (change)="editor.changeRuleType(i)" [attr.aria-label]="'Action for rule ' + (i + 1)">
                             <option value="DOCUMENT_COPY_FIELD">Copy</option>
                             <option value="DOCUMENT_CONVERT_FIELD">Convert</option>
                             <option value="DOCUMENT_UNWIND_FIELD">Unwind</option>
+                            <option value="DOCUMENT_SET_CONSTANT">Set constant</option>
                             <option *ngIf="editor.mode === 'ENTIRE_DOCUMENT' || row.controls.type.value === 'DOCUMENT_EXCLUDE_FIELD'"
                                     [disabled]="editor.mode !== 'ENTIRE_DOCUMENT'" [value]="'DOCUMENT_EXCLUDE_FIELD'">Exclude</option>
                         </select>
@@ -62,11 +71,32 @@
                         <input *ngIf="row.controls.type.value !== 'DOCUMENT_EXCLUDE_FIELD'"
                                cFormControl formControlName="targetPath" placeholder="Enter a valid field path" [attr.aria-label]="'Target path for rule ' + (i + 1)"
                                [class.is-invalid]="editor.error(i, 'targetPath', serverError)">
-                        <div class="invalid-feedback d-block" *ngIf="row.controls.targetPath.value.trim() && editor.error(i, 'targetPath', serverError) as error">{{ error }}</div>
+                        <div class="invalid-feedback d-block" *ngIf="row.controls.targetPath.value.trim() && editor.visibleError(i, 'targetPath', serverError) as error">{{ error }}</div>
                     </td>
                     <td>
                         <span *ngIf="row.controls.type.value === 'DOCUMENT_EXCLUDE_FIELD'">—</span>
                         <span *ngIf="row.controls.type.value === 'DOCUMENT_COPY_FIELD' || row.controls.type.value === 'DOCUMENT_UNWIND_FIELD'">Keep original</span>
+                        <ng-container *ngIf="row.controls.type.value === 'DOCUMENT_SET_CONSTANT'">
+                            <select cSelect formControlName="valueType" (change)="editor.changeConstantType(i)" [attr.aria-label]="'Constant type for rule ' + (i + 1)">
+                                <option value="STRING">String</option>
+                                <option value="NUMBER">Number</option>
+                                <option value="BOOLEAN">Boolean</option>
+                                <option value="NULL">Null</option>
+                            </select>
+                            <label class="form-label mt-2 mb-1" [attr.for]="'document-constant-value-' + i">Value:</label>
+                            <input *ngIf="row.controls.valueType.value === 'NULL'" cFormControl value="null" readonly
+                                   [id]="'document-constant-value-' + i" [attr.aria-label]="'Constant value for rule ' + (i + 1)">
+                            <select *ngIf="row.controls.valueType.value === 'BOOLEAN'" cSelect formControlName="value"
+                                    [id]="'document-constant-value-' + i" [attr.aria-label]="'Constant value for rule ' + (i + 1)" [class.is-invalid]="editor.error(i, 'value', serverError)">
+                                <option [ngValue]="null" disabled hidden>Select a value</option>
+                                <option value="true">true</option>
+                                <option value="false">false</option>
+                            </select>
+                            <input *ngIf="row.controls.valueType.value === 'STRING' || row.controls.valueType.value === 'NUMBER'" cFormControl formControlName="value"
+                                   [attr.inputmode]="row.controls.valueType.value === 'NUMBER' ? 'decimal' : null"
+                                   [id]="'document-constant-value-' + i" [attr.aria-label]="'Constant value for rule ' + (i + 1)" [class.is-invalid]="editor.error(i, 'value', serverError)">
+                            <div class="invalid-feedback d-block" *ngIf="editor.visibleError(i, 'value', serverError) as error">{{ error }}</div>
+                        </ng-container>
                         <ng-container *ngIf="row.controls.type.value === 'DOCUMENT_CONVERT_FIELD'">
                             <select cSelect formControlName="targetType" (change)="editor.changeType(i)" [attr.aria-label]="'Target type for rule ' + (i + 1)"
                                     [class.is-invalid]="editor.error(i, 'targetType', serverError)">
