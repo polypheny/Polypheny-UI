@@ -139,15 +139,15 @@ export interface DocumentMappingDetail extends Omit<MappingSummary, 'logicalTabl
 }
 
 export type DocumentMode = 'ENTIRE_DOCUMENT' | 'SELECTED_FIELDS';
-export type DocumentFieldAction = 'COPY' | 'CONVERT' | 'EXCLUDE';
+export type DocumentFieldRuleType = 'DOCUMENT_COPY_FIELD' | 'DOCUMENT_CONVERT_FIELD' | 'DOCUMENT_EXCLUDE_FIELD' | 'DOCUMENT_UNWIND_FIELD';
 
 export interface DocumentFieldRule {
-    action: DocumentFieldAction;
+    type: DocumentFieldRuleType;
     sourcePath: string[];
     targetPath: string[];
-    targetType: string | null;
-    precision: number | null;
-    scale: number | null;
+    targetType?: string | null;
+    precision?: number | null;
+    scale?: number | null;
 }
 
 export interface DocumentRules {

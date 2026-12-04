@@ -16,7 +16,7 @@
             <label class="form-label" for="document-schema-sample-size">Number of documents to sample (1-1000):</label>
             <input cFormControl id="document-schema-sample-size" type="number" [formControl]="sampleSize" min="1" max="1000" step="1" aria-label="Documents to sample"
                    [class.is-invalid]="sampleSize.invalid" [attr.aria-describedby]="sampleSize.invalid ? 'document-schema-sample-error' : null" [readOnly]="discovering">
-            <button cButton color="light" type="button" [disabled]="!canDiscover" (click)="discover()">
+            <button cButton [color]="schema?.fields?.length ? 'success' : 'light'" type="button" [disabled]="!canDiscover" (click)="discover()">
                 <c-spinner *ngIf="discovering" size="sm" aria-hidden="true"></c-spinner>
                 {{ discovering ? 'Discovering…' : 'Discover schema' }}
             </button>
@@ -45,28 +45,29 @@
                     <td>
                         <app-document-source-path [control]="row.controls.sourcePath" [fields]="schema?.fields || []" [disabled]="disabled"
                                                   [label]="'Source path for rule ' + (i + 1)" [invalid]="!!editor.error(i, 'sourcePath', serverError)"></app-document-source-path>
-                        <div class="invalid-feedback" *ngIf="row.controls.sourcePath.value.trim() && editor.error(i, 'sourcePath', serverError) as error">{{ error }}</div>
+                        <div class="invalid-feedback d-block" *ngIf="row.controls.sourcePath.value.trim() && editor.error(i, 'sourcePath', serverError) as error">{{ error }}</div>
                     </td>
                     <td>
-                        <select cSelect formControlName="action" (change)="editor.changeAction(i)" [attr.aria-label]="'Action for rule ' + (i + 1)">
-                            <option value="COPY">Copy</option>
-                            <option value="CONVERT">Convert</option>
-                            <option *ngIf="editor.mode === 'ENTIRE_DOCUMENT' || row.controls.action.value === 'EXCLUDE'"
-                                    [disabled]="editor.mode !== 'ENTIRE_DOCUMENT'" [value]="'EXCLUDE'">Exclude</option>
+                        <select cSelect formControlName="type" (change)="editor.changeRuleType(i)" [attr.aria-label]="'Action for rule ' + (i + 1)">
+                            <option value="DOCUMENT_COPY_FIELD">Copy</option>
+                            <option value="DOCUMENT_CONVERT_FIELD">Convert</option>
+                            <option value="DOCUMENT_UNWIND_FIELD">Unwind</option>
+                            <option *ngIf="editor.mode === 'ENTIRE_DOCUMENT' || row.controls.type.value === 'DOCUMENT_EXCLUDE_FIELD'"
+                                    [disabled]="editor.mode !== 'ENTIRE_DOCUMENT'" [value]="'DOCUMENT_EXCLUDE_FIELD'">Exclude</option>
                         </select>
-                        <div class="invalid-feedback d-block" *ngIf="editor.error(i, 'action', serverError) as error">{{ error }}</div>
+                        <div class="invalid-feedback d-block" *ngIf="editor.error(i, 'type', serverError) as error">{{ error }}</div>
                     </td>
                     <td>
-                        <span *ngIf="row.controls.action.value === 'EXCLUDE'">—</span>
-                        <input *ngIf="row.controls.action.value !== 'EXCLUDE'"
+                        <span *ngIf="row.controls.type.value === 'DOCUMENT_EXCLUDE_FIELD'">—</span>
+                        <input *ngIf="row.controls.type.value !== 'DOCUMENT_EXCLUDE_FIELD'"
                                cFormControl formControlName="targetPath" placeholder="Enter a valid field path" [attr.aria-label]="'Target path for rule ' + (i + 1)"
                                [class.is-invalid]="editor.error(i, 'targetPath', serverError)">
                         <div class="invalid-feedback d-block" *ngIf="row.controls.targetPath.value.trim() && editor.error(i, 'targetPath', serverError) as error">{{ error }}</div>
                     </td>
                     <td>
-                        <span *ngIf="row.controls.action.value === 'EXCLUDE'">—</span>
-                        <span *ngIf="row.controls.action.value === 'COPY'">Keep original</span>
-                        <ng-container *ngIf="row.controls.action.value === 'CONVERT'">
+                        <span *ngIf="row.controls.type.value === 'DOCUMENT_EXCLUDE_FIELD'">—</span>
+                        <span *ngIf="row.controls.type.value === 'DOCUMENT_COPY_FIELD' || row.controls.type.value === 'DOCUMENT_UNWIND_FIELD'">Keep original</span>
+                        <ng-container *ngIf="row.controls.type.value === 'DOCUMENT_CONVERT_FIELD'">
                             <select cSelect formControlName="targetType" (change)="editor.changeType(i)" [attr.aria-label]="'Target type for rule ' + (i + 1)"
                                     [class.is-invalid]="editor.error(i, 'targetType', serverError)">
                                 <option [ngValue]="null" disabled hidden>Select a target type</option>

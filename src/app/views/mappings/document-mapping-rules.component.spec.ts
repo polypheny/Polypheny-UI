@@ -3,7 +3,7 @@ import {HttpClientTestingModule, HttpTestingController} from '@angular/common/ht
 import {WebuiSettingsService} from '../../services/webui-settings.service';
 import {DocumentMappingRulesComponent} from './document-mapping-rules.component';
 import {DocumentRulesEditor, parseDocumentPath} from './document-mapping-rules';
-import {DocumentMappingDetail} from './mapping.model';
+import {DocumentMappingDetail, DocumentFieldRule} from './mapping.model';
 
 describe('DocumentMappingRulesComponent', () => {
     const detail = {documentRules: {mode: 'ENTIRE_DOCUMENT', fields: []}, targetTypeOptions: ['INTEGER', 'DECIMAL', 'VARCHAR'],
@@ -18,6 +18,68 @@ describe('DocumentMappingRulesComponent', () => {
         return {editor, fixture, view: fixture.nativeElement as HTMLElement};
     }
 
+    it('offers expansion in both modes and preserves its target path on reload', () => {
+        const {editor, fixture, view} = setup();
+        editor.add();
+        const row = editor.fields.at(0);
+        row.patchValue({sourcePath: 'items', type: 'DOCUMENT_CONVERT_FIELD', targetType: 'INTEGER'});
+        row.controls.type.setValue('DOCUMENT_UNWIND_FIELD');
+        editor.changeRuleType(0);
+        expect(row.controls.targetPath.value).toBe('items');
+        expect(row.controls.targetType.value).toBeNull();
+        for (const mode of ['ENTIRE_DOCUMENT', 'SELECTED_FIELDS'] as const) {
+            editor.form.controls.mode.setValue(mode);
+            fixture.detectChanges();
+            expect(editor.form.valid).toBeTrue();
+            const action = view.querySelector<HTMLSelectElement>('select[aria-label="Action for rule 1"]');
+            expect(Array.from(action.options).find(option => option.value === 'DOCUMENT_UNWIND_FIELD')?.textContent?.trim()).toBe('Unwind');
+            expect(editor.value().fields[0]).toEqual({type: 'DOCUMENT_UNWIND_FIELD', sourcePath: ['items'], targetPath: ['items'], targetType: null, precision: null, scale: null});
+        }
+        row.controls.targetPath.setValue('colors');
+        const saved = editor.value();
+        editor.reset({...detail, documentRules: saved});
+        expect(editor.value()).toEqual(saved);
+        expect(editor.form.valid).toBeTrue();
+    });
+
+    it('round trips editor DTOs and normalizes omitted response settings without marking them changed', () => {
+        const {editor} = setup();
+        const fields: DocumentFieldRule[] = [
+            {type: 'DOCUMENT_COPY_FIELD', sourcePath: ['name'], targetPath: ['displayName'], targetType: null, precision: null, scale: null},
+            {type: 'DOCUMENT_CONVERT_FIELD', sourcePath: ['amount'], targetPath: ['total'], targetType: 'INTEGER', precision: null, scale: null},
+            {type: 'DOCUMENT_EXCLUDE_FIELD', sourcePath: ['internal'], targetPath: [], targetType: null, precision: null, scale: null},
+            {type: 'DOCUMENT_UNWIND_FIELD', sourcePath: ['items'], targetPath: ['item'], targetType: null, precision: null, scale: null}
+        ];
+        const responseFields: DocumentFieldRule[] = JSON.parse(JSON.stringify(fields, (_key, value) => value === null ? undefined : value));
+        editor.reset({...detail, documentRules: {mode: 'ENTIRE_DOCUMENT', fields: responseFields}});
+        expect(editor.form.valid).toBeTrue();
+        expect(editor.changed).toBeFalse();
+        expect(editor.value().fields).toEqual(fields);
+        editor.reset({...detail, documentRules: editor.value()});
+        expect(editor.changed).toBeFalse();
+        expect(editor.value().fields).toEqual(fields);
+    });
+
+    it('shows a visible error for overlapping expansion paths and allows repeated sources with distinct targets', () => {
+        const {editor, fixture, view} = setup();
+        editor.add();
+        editor.fields.at(0).patchValue({type: 'DOCUMENT_UNWIND_FIELD', sourcePath: 'items', targetPath: 'first'});
+        editor.add();
+        editor.fields.at(1).patchValue({type: 'DOCUMENT_UNWIND_FIELD', sourcePath: 'items.tags', targetPath: 'second'});
+        expect(editor.form.valid).toBeFalse();
+        expect(editor.error(1, 'sourcePath')).toContain('Expansion paths must not overlap');
+        fixture.detectChanges();
+        const feedback = view.querySelector<HTMLElement>('tbody:nth-of-type(2) td:first-child .invalid-feedback');
+        expect(feedback?.textContent).toContain('Expansion paths must not overlap another expansion path.');
+        expect(window.getComputedStyle(feedback).display).toBe('block');
+        expect(feedback.getBoundingClientRect().height).toBeGreaterThan(0);
+        editor.fields.at(1).controls.sourcePath.setValue('items');
+        expect(editor.form.valid).toBeTrue();
+        expect(editor.error(1, 'sourcePath')).toBeNull();
+        fixture.detectChanges();
+        expect(view.querySelector('tbody:nth-of-type(2) td:first-child .invalid-feedback')).toBeNull();
+    });
+
     beforeEach(() => TestBed.configureTestingModule({imports: [DocumentMappingRulesComponent, HttpClientTestingModule],
         providers: [{provide: WebuiSettingsService, useValue: {getConnection: () => '/api'}}]}));
     afterEach(() => TestBed.inject(HttpTestingController).verify());
@@ -27,17 +89,17 @@ describe('DocumentMappingRulesComponent', () => {
         view.querySelector<HTMLButtonElement>('button[aria-label="Add field rule"]').click();
         fixture.detectChanges();
         expect(editor.form.valid).toBeFalse();
-        editor.fields.at(0).patchValue({sourcePath: 'customer.amount', action: 'CONVERT', targetPath: 'payment.total',
+        editor.fields.at(0).patchValue({sourcePath: 'customer.amount', type: 'DOCUMENT_CONVERT_FIELD', targetPath: 'payment.total',
             targetType: 'DECIMAL', precision: 12, scale: 2});
         fixture.detectChanges();
         expect(editor.form.valid).toBeTrue();
-        expect(editor.value().fields[0]).toEqual({action: 'CONVERT', sourcePath: ['customer', 'amount'], targetPath: ['payment', 'total'],
+        expect(editor.value().fields[0]).toEqual({type: 'DOCUMENT_CONVERT_FIELD', sourcePath: ['customer', 'amount'], targetPath: ['payment', 'total'],
             targetType: 'DECIMAL', precision: 12, scale: 2});
         const selected = view.querySelector<HTMLInputElement>('input[value="SELECTED_FIELDS"]');
         selected.click();
         fixture.detectChanges();
         expect(editor.fields.length).toBe(1);
-        expect(editor.value().fields[0]).toEqual({action: 'CONVERT', sourcePath: ['customer', 'amount'], targetPath: ['payment', 'total'],
+        expect(editor.value().fields[0]).toEqual({type: 'DOCUMENT_CONVERT_FIELD', sourcePath: ['customer', 'amount'], targetPath: ['payment', 'total'],
             targetType: 'DECIMAL', precision: 12, scale: 2});
         expect(editor.form.valid).toBeTrue();
         expect(view.textContent).toContain('Only selected fields will be included.');
@@ -59,12 +121,12 @@ describe('DocumentMappingRulesComponent', () => {
     it('preserves exclusions across mode switches and validates their mode', () => {
         const {editor, fixture, view} = setup();
         editor.add();
-        editor.fields.at(0).patchValue({sourcePath: 'private', action: 'EXCLUDE'});
+        editor.fields.at(0).patchValue({sourcePath: 'private', type: 'DOCUMENT_EXCLUDE_FIELD'});
         const rules = editor.value();
         editor.reset({...detail, documentRules: rules});
         editor.form.controls.mode.setValue('SELECTED_FIELDS');
         fixture.detectChanges();
-        const action = view.querySelector<HTMLSelectElement>('select[formControlName="action"]');
+        const action = view.querySelector<HTMLSelectElement>('select[formControlName="type"]');
         expect(action.selectedOptions[0].text).toBe('Exclude');
         expect(action.selectedOptions[0].disabled).toBeTrue();
         expect(view.textContent).toContain('Exclude is only available in entire-document mode.');
@@ -91,7 +153,7 @@ describe('DocumentMappingRulesComponent', () => {
         expect(editor.form.valid).toBeTrue();
         expect(editor.error(1, 'sourcePath')).toBeNull();
         expect(editor.error(1, 'targetPath')).toBeNull();
-        editor.fields.at(1).patchValue({action: 'CONVERT', targetPath: 'amount', targetType: 'DECIMAL', precision: 3, scale: 4});
+        editor.fields.at(1).patchValue({type: 'DOCUMENT_CONVERT_FIELD', targetPath: 'amount', targetType: 'DECIMAL', precision: 3, scale: 4});
         expect(editor.form.valid).toBeFalse();
         editor.fields.at(1).patchValue({scale: 2});
         expect(editor.form.valid).toBeTrue();
@@ -112,16 +174,16 @@ describe('DocumentMappingRulesComponent', () => {
         row.controls.sourcePath.setValue('["_id"]');
         expect(editor.form.valid).toBeTrue();
         for (const configured of [
-            {sourcePath: '_id', targetPath: 'identifier', action: 'COPY' as const},
-            {sourcePath: 'customerId', targetPath: '_id', action: 'COPY' as const},
-            {sourcePath: '_id.key', targetPath: '_id.key', action: 'COPY' as const},
-            {sourcePath: '_id', targetPath: '_id', action: 'CONVERT' as const, targetType: 'VARCHAR'},
-            {sourcePath: '_id', targetPath: '', action: 'EXCLUDE' as const}
+            {sourcePath: '_id', targetPath: 'identifier', type: 'DOCUMENT_COPY_FIELD' as const},
+            {sourcePath: 'customerId', targetPath: '_id', type: 'DOCUMENT_COPY_FIELD' as const},
+            {sourcePath: '_id.key', targetPath: '_id.key', type: 'DOCUMENT_COPY_FIELD' as const},
+            {sourcePath: '_id', targetPath: '_id', type: 'DOCUMENT_CONVERT_FIELD' as const, targetType: 'VARCHAR'},
+            {sourcePath: '_id', targetPath: '', type: 'DOCUMENT_EXCLUDE_FIELD' as const}
         ]) {
             row.patchValue(configured);
             expect(editor.form.valid).withContext(JSON.stringify(configured)).toBeTrue();
         }
-        row.patchValue({sourcePath: '_id', targetPath: '_id', action: 'COPY'});
+        row.patchValue({sourcePath: '_id', targetPath: '_id', type: 'DOCUMENT_COPY_FIELD'});
         editor.add();
         editor.fields.at(1).patchValue({sourcePath: '_id', targetPath: '_id'});
         expect(editor.error(1, 'targetPath')).toContain('overlap');
@@ -130,7 +192,7 @@ describe('DocumentMappingRulesComponent', () => {
     it('shows backend errors against their rule and disables all rule controls for shared targets', () => {
         const {editor, fixture, view} = setup();
         editor.add();
-        editor.fields.at(0).patchValue({sourcePath: 'name', action: 'COPY', targetPath: 'buyer'});
+        editor.fields.at(0).patchValue({sourcePath: 'name', type: 'DOCUMENT_COPY_FIELD', targetPath: 'buyer'});
         fixture.componentRef.setInput('serverError', {code: 'VALIDATION', message: 'Invalid rule', fieldErrors: {'rules.1.targetPath': 'Destination conflict'}});
         fixture.componentRef.setInput('disabled', true);
         fixture.detectChanges();
@@ -143,14 +205,13 @@ describe('DocumentMappingRulesComponent', () => {
         expect(parseDocumentPath('["customer.name"]')).toEqual(['customer.name']);
         expect(parseDocumentPath('items.0.name')).toBeNull();
         const editor = new DocumentRulesEditor();
-        const rules = {mode: 'SELECTED_FIELDS' as const, fields: [{action: 'COPY' as const, sourcePath: ['a.b'], targetPath: ['c.d'],
-            targetType: null, precision: null, scale: null}]};
+        const rules = {mode: 'SELECTED_FIELDS' as const, fields: [{type: 'DOCUMENT_COPY_FIELD' as const, sourcePath: ['a.b'], targetPath: ['c.d'], targetType: null, precision: null, scale: null}]};
         editor.reset({...detail, documentRules: rules});
         expect(editor.value()).toEqual(rules);
         expect(editor.changed).toBeFalse();
     });
 
-    it('offers Copy and Convert in both modes, with editable target paths and explicit target types for Convert', () => {
+    it('offers Copy, Convert and Unwind in both modes, with editable targets and explicit types for Convert', () => {
         const {editor, fixture, view} = setup();
         for (const mode of ['ENTIRE_DOCUMENT', 'SELECTED_FIELDS'] as const) {
             editor.reset(detail);
@@ -158,12 +219,12 @@ describe('DocumentMappingRulesComponent', () => {
             editor.add();
             editor.fields.at(0).patchValue({sourcePath: 'amount', targetPath: 'payment.total'});
             fixture.detectChanges();
-            const action = view.querySelector<HTMLSelectElement>('select[formControlName="action"]');
-            expect(Array.from(action.options, option => option.value)).toEqual(mode === 'ENTIRE_DOCUMENT' ? ['COPY', 'CONVERT', 'EXCLUDE'] : ['COPY', 'CONVERT']);
+            const action = view.querySelector<HTMLSelectElement>('select[formControlName="type"]');
+            expect(Array.from(action.options, option => option.value)).toEqual(mode === 'ENTIRE_DOCUMENT' ? ['DOCUMENT_COPY_FIELD', 'DOCUMENT_CONVERT_FIELD', 'DOCUMENT_UNWIND_FIELD', 'DOCUMENT_EXCLUDE_FIELD'] : ['DOCUMENT_COPY_FIELD', 'DOCUMENT_CONVERT_FIELD', 'DOCUMENT_UNWIND_FIELD']);
             expect(view.querySelector<HTMLInputElement>('input[formControlName="targetPath"]').readOnly).toBeFalse();
             expect(view.querySelector('select[formControlName="targetType"]')).toBeNull();
             expect(editor.form.valid).toBeTrue();
-            action.value = 'CONVERT';
+            action.value = 'DOCUMENT_CONVERT_FIELD';
             action.dispatchEvent(new Event('change'));
             fixture.detectChanges();
             expect(editor.form.valid).toBeFalse();
@@ -176,9 +237,9 @@ describe('DocumentMappingRulesComponent', () => {
             expect(Array.from(targetType.options).filter(option => !option.hidden).map(option => option.text)).toEqual(editor.targetTypes);
             editor.fields.at(0).patchValue({targetType: 'INTEGER'});
             expect(editor.form.valid).toBeTrue();
-            expect(editor.value().fields[0].action).toBe('CONVERT');
+            expect(editor.value().fields[0].type).toBe('DOCUMENT_CONVERT_FIELD');
             expect(editor.value().fields[0].targetPath).toEqual(['payment', 'total']);
-            action.value = 'COPY';
+            action.value = 'DOCUMENT_COPY_FIELD';
             action.dispatchEvent(new Event('change'));
             fixture.detectChanges();
             expect(editor.value().fields[0].targetType).toBeNull();

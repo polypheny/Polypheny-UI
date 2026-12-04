@@ -164,14 +164,14 @@ describe('DocumentMappingCreateComponent', () => {
         component.rules.add();
         component.rules.fields.at(0).patchValue({sourcePath: 'customer.name', targetPath: 'buyer.name'});
         component.rules.add();
-        component.rules.fields.at(1).patchValue({sourcePath: 'amount', action: 'CONVERT', targetPath: 'payment.total', targetType: 'INTEGER'});
+        component.rules.fields.at(1).patchValue({sourcePath: 'amount', type: 'DOCUMENT_CONVERT_FIELD', targetPath: 'payment.total', targetType: 'INTEGER'});
         harness.detectChanges();
         expect(component.canCreate).toBeTrue();
         const documentRules = component.rules.value();
         component.create();
         const request = http.expectOne('/api/createDocumentMapping');
         expect(request.request.body.documentRules).toEqual(documentRules);
-        expect(request.request.body.documentRules.fields.map(field => field.action)).toEqual(['COPY', 'CONVERT']);
+        expect(request.request.body.documentRules.fields.map(field => field.type)).toEqual(['DOCUMENT_COPY_FIELD', 'DOCUMENT_CONVERT_FIELD']);
         request.flush({code: 'VALIDATION', message: 'Invalid target path', fieldErrors: {'rules.0.targetPath': 'Destination conflict'}},
             {status: 400, statusText: 'Bad Request'});
         harness.detectChanges();

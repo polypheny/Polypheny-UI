@@ -1,5 +1,5 @@
 import {FormArray, FormControl, FormGroup} from '@angular/forms';
-import {DocumentFieldAction, DocumentFieldRule, DocumentMappingDetail, DocumentMode, DocumentRules, MappingError} from './mapping.model';
+import {DocumentFieldRuleType, DocumentFieldRule, DocumentMappingDetail, DocumentMode, DocumentRules, MappingError} from './mapping.model';
 
 export function parseDocumentPath(text: string): string[] | null {
     try {
@@ -24,8 +24,8 @@ function overlaps(left: string[], right: string[]): boolean {
 function fieldForm(rule?: DocumentFieldRule) {
     const form = new FormGroup({
         sourcePath: new FormControl(rule ? formatDocumentPath(rule.sourcePath) : '', {nonNullable: true}),
-        action: new FormControl<DocumentFieldAction>(rule?.action ?? 'COPY', {nonNullable: true}),
-        targetPath: new FormControl(rule ? formatDocumentPath(rule.targetPath) : '', {nonNullable: true}),
+        type: new FormControl<DocumentFieldRuleType>(rule?.type ?? 'DOCUMENT_COPY_FIELD', {nonNullable: true}),
+        targetPath: new FormControl(rule ? formatDocumentPath(rule.targetPath ?? []) : '', {nonNullable: true}),
         targetType: new FormControl<string | null>(rule?.targetType ?? null),
         precision: new FormControl<number | null>(rule?.precision ?? null),
         scale: new FormControl<number | null>(rule?.scale ?? null)
@@ -34,7 +34,7 @@ function fieldForm(rule?: DocumentFieldRule) {
     form.controls.sourcePath.valueChanges.subscribe(source => {
         const target = form.controls.targetPath.value;
         const previousPath = parseDocumentPath(previousSource);
-        if (form.controls.action.value !== 'EXCLUDE' && (!target.trim() || target.trim() === previousSource.trim()
+        if (form.controls.type.value !== 'DOCUMENT_EXCLUDE_FIELD' && (!target.trim() || target.trim() === previousSource.trim()
             || previousPath && JSON.stringify(parseDocumentPath(target)) === JSON.stringify(previousPath))) {
             form.controls.targetPath.setValue(source, {emitEvent: false});
         }
@@ -97,23 +97,23 @@ export class DocumentRulesEditor {
         row.patchValue({precision: null, scale: null});
     }
 
-    changeAction(index: number) {
+    changeRuleType(index: number) {
         const row = this.fields.at(index);
-        if (row.controls.action.value !== 'EXCLUDE' && !row.controls.targetPath.value.trim()) {
+        if (row.controls.type.value !== 'DOCUMENT_EXCLUDE_FIELD' && !row.controls.targetPath.value.trim()) {
             row.controls.targetPath.setValue(row.controls.sourcePath.value);
         }
-        if (this.fields.at(index).controls.action.value !== 'CONVERT') {
+        if (this.fields.at(index).controls.type.value !== 'DOCUMENT_CONVERT_FIELD') {
             this.fields.at(index).patchValue({targetType: null, precision: null, scale: null});
         }
     }
 
     value(): DocumentRules {
         return {mode: this.mode, fields: this.fields.getRawValue().map(row => {
-            const exclude = row.action === 'EXCLUDE';
-            const convert = row.action === 'CONVERT';
+            const exclude = row.type === 'DOCUMENT_EXCLUDE_FIELD';
+            const convert = row.type === 'DOCUMENT_CONVERT_FIELD';
             const sourcePath = parseDocumentPath(row.sourcePath) ?? [];
             return {
-                action: row.action,
+                type: row.type,
                 sourcePath,
                 targetPath: exclude ? [] : parseDocumentPath(row.targetPath) ?? [],
                 targetType: convert ? row.targetType : null,
@@ -122,6 +122,7 @@ export class DocumentRulesEditor {
             };
         })};
     }
+
 
     get changed(): boolean {
         return this.saved != null && JSON.stringify(this.value()) !== this.saved;
@@ -138,17 +139,17 @@ export class DocumentRulesEditor {
         }
         rules.forEach((rule, i) => {
             const key = `rules.${i + (this.mode === 'ENTIRE_DOCUMENT' ? 1 : 0)}`;
-            for (const path of rule.action === 'EXCLUDE' ? ['sourcePath'] as const : ['sourcePath', 'targetPath'] as const) {
-                if (!rule[path].length) {
+            for (const path of rule.type === 'DOCUMENT_EXCLUDE_FIELD' ? ['sourcePath'] as const : ['sourcePath', 'targetPath'] as const) {
+                if (!rule[path]?.length) {
                     errors[`${key}.${path}`] = 'Enter a valid field path';
                 }
             }
-            if (!['COPY', 'CONVERT', 'EXCLUDE'].includes(rule.action)) {
-                errors[`${key}.action`] = 'Choose Copy, Convert or Exclude.';
-            } else if (this.mode === 'SELECTED_FIELDS' && rule.action === 'EXCLUDE') {
-                errors[`${key}.action`] = 'Exclude is only available in entire-document mode.';
+            if (!['DOCUMENT_COPY_FIELD', 'DOCUMENT_CONVERT_FIELD', 'DOCUMENT_EXCLUDE_FIELD', 'DOCUMENT_UNWIND_FIELD'].includes(rule.type)) {
+                errors[`${key}.type`] = 'Choose Copy, Convert, Exclude or Unwind.';
+            } else if (this.mode === 'SELECTED_FIELDS' && rule.type === 'DOCUMENT_EXCLUDE_FIELD') {
+                errors[`${key}.type`] = 'Exclude is only available in entire-document mode.';
             }
-            if (rule.action === 'CONVERT' && !rule.targetType) {
+            if (rule.type === 'DOCUMENT_CONVERT_FIELD' && !rule.targetType) {
                 errors[`${key}.targetType`] = 'Choose a target type for Convert.';
             }
             if (rule.targetType && !this.targetTypes.includes(rule.targetType)) {
@@ -165,6 +166,11 @@ export class DocumentRulesEditor {
                 errors[`${key}.scale`] = 'Enter a decimal scale between zero and the precision.';
             }
             rules.slice(0, i).forEach(other => {
+                if (rule.type === 'DOCUMENT_UNWIND_FIELD' && other.type === 'DOCUMENT_UNWIND_FIELD'
+                    && JSON.stringify(rule.sourcePath) !== JSON.stringify(other.sourcePath)
+                    && overlaps(rule.sourcePath, other.sourcePath)) {
+                    errors[key + '.sourcePath'] = 'Expansion paths must not overlap another expansion path.';
+                }
                 if (overlaps(rule.targetPath, other.targetPath)) {
                     errors[`${key}.targetPath`] = 'Target paths must not overlap another field rule’s target.';
                 }
