@@ -24,6 +24,50 @@ describe('DocumentSourcePathComponent', () => {
 
     beforeEach(() => TestBed.configureTestingModule({imports: [DocumentSourcePathComponent], teardown: {destroyAfterEach: true}}));
 
+    it('uses the same compact hint with or without discovery and keeps invalid fields red without tooltips', () => {
+        const {fixture, input} = setup();
+        expect(input.placeholder).toBe('Field path');
+        fixture.componentRef.setInput('invalid', true);
+        fixture.detectChanges();
+        input.dispatchEvent(new Event('mouseenter'));
+        input.focus();
+        fixture.detectChanges();
+        expect(input.classList.contains('is-invalid')).toBeTrue();
+        expect(input.getAttribute('aria-invalid')).toBe('true');
+        expect(document.body.querySelector('[role="tooltip"]')).toBeNull();
+        fixture.componentRef.setInput('fields', []);
+        fixture.detectChanges();
+        expect(input.placeholder).toBe('Field path');
+        expect(input.classList.contains('is-invalid')).toBeTrue();
+        expect(document.body.querySelector('[role="tooltip"]')).toBeNull();
+    });
+
+    it('keeps names and mixed types on one line with full type hints and without NULL', async () => {
+        const {fixture, overlay, input} = setup();
+        const types = ['BIGINT', 'BOOLEAN', 'DOUBLE', 'NULL', 'VARCHAR'];
+        fixture.componentRef.setInput('fields', [{path: ['name'], types}, {path: ['optional'], types: ['NULL']}]);
+        fixture.detectChanges();
+        input.click();
+        fixture.detectChanges();
+        await fixture.whenStable();
+        await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+        const button = overlay.querySelector<HTMLButtonElement>('.select-node');
+        const name = button.querySelector('span');
+        const hint = button.querySelector('small');
+        expect(name.textContent).toBe('name');
+        expect(hint.textContent).toBe('BIGINT, BOOLEAN, DOUBLE, VARCHAR');
+        expect(hint.title).toBe('BIGINT, BOOLEAN, DOUBLE, VARCHAR');
+        expect(overlay.textContent).not.toContain('NULL');
+        expect(types).toContain('NULL');
+        expect(overlay.querySelectorAll('.select-node').length).toBe(2);
+        expect(getComputedStyle(name).whiteSpace).toBe('nowrap');
+        expect(getComputedStyle(hint).textOverflow).toBe('ellipsis');
+        expect(hint.scrollWidth).toBeGreaterThan(hint.clientWidth);
+        expect(Math.abs(name.getBoundingClientRect().top - hint.getBoundingClientRect().top)).toBeLessThan(3);
+        expect(button.getBoundingClientRect().height).toBeLessThan(45);
+        expect(button.getBoundingClientRect().right).toBeLessThanOrEqual(overlay.querySelector('.path-popup').getBoundingClientRect().right);
+    });
+
     it('browses a collapsed tree and selects whole subtrees or literal dotted keys', () => {
         const {fixture, editor, overlay, input} = setup();
         input.click();

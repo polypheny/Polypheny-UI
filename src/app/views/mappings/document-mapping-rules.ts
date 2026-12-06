@@ -22,8 +22,12 @@ function overlaps(left: string[], right: string[]): boolean {
 }
 
 type DocumentConstantType = 'STRING' | 'NUMBER' | 'BOOLEAN' | 'NULL';
+type DocumentDefaultType = DocumentConstantType | 'ERROR';
 
-function constantType(value: DocumentConstantValue | undefined): DocumentConstantType {
+function constantType(value: DocumentConstantValue | undefined): DocumentConstantType | null {
+    if (value === undefined) {
+        return null;
+    }
     if (value === null) {
         return 'NULL';
     }
@@ -44,14 +48,18 @@ function fieldForm(rule?: DocumentFieldRule) {
         targetType: new FormControl<string | null>(rule?.targetType ?? null),
         precision: new FormControl<number | null>(rule?.precision ?? null),
         scale: new FormControl<number | null>(rule?.scale ?? null),
-        valueType: new FormControl<DocumentConstantType>(constantType(rule?.value), {nonNullable: true}),
-        value: new FormControl<string | null>(rule?.value == null ? null : typeof rule.value === 'string' ? rule.value : JSON.stringify(rule.value))
+        valueType: new FormControl<DocumentConstantType | null>(constantType(rule?.value)),
+        value: new FormControl<string | null>(rule?.value == null ? null : typeof rule.value === 'string' ? rule.value : JSON.stringify(rule.value)),
+        defaultEnabled: new FormControl(rule?.errorAsDefault || rule?.defaultValue !== undefined, {nonNullable: true}),
+        defaultType: new FormControl<DocumentDefaultType | null>(rule?.errorAsDefault ? 'ERROR' : constantType(rule?.defaultValue)),
+        defaultValue: new FormControl<string | null>(rule?.defaultValue == null ? null
+            : typeof rule.defaultValue === 'string' ? rule.defaultValue : JSON.stringify(rule.defaultValue))
     });
     let previousSource = form.controls.sourcePath.value;
     form.controls.sourcePath.valueChanges.subscribe(source => {
         const target = form.controls.targetPath.value;
         const previousPath = parseDocumentPath(previousSource);
-        if (!['DOCUMENT_EXCLUDE_FIELD', 'DOCUMENT_SET_CONSTANT'].includes(form.controls.type.value) && (!target.trim() || target.trim() === previousSource.trim()
+        if (!['DOCUMENT_EXCLUDE_FIELD', 'DOCUMENT_CONSTANT'].includes(form.controls.type.value) && (!target.trim() || target.trim() === previousSource.trim()
             || previousPath && JSON.stringify(parseDocumentPath(target)) === JSON.stringify(previousPath))) {
             form.controls.targetPath.setValue(source, {emitEvent: false});
         }
@@ -80,8 +88,20 @@ export class DocumentRulesEditor {
         return this.form.controls.fields;
     }
 
+    get availableRules(): NonNullable<DocumentMappingDetail['availableRules']> {
+        return this.detail?.availableRules ?? [];
+    }
+
     get targetTypes(): string[] {
         return this.detail?.targetTypeOptions ?? ['BOOLEAN', 'INTEGER', 'BIGINT', 'DECIMAL', 'DOUBLE', 'VARCHAR', 'DATE', 'TIME', 'TIMESTAMP'];
+    }
+
+    usesValue(type: DocumentFieldRuleType): boolean {
+        return type === 'DOCUMENT_CONSTANT';
+    }
+
+    supportsDefault(type: DocumentFieldRuleType): boolean {
+        return type === 'DOCUMENT_COPY_FIELD' || type === 'DOCUMENT_CONVERT_FIELD';
     }
 
     parameters(type: string) {
@@ -116,27 +136,38 @@ export class DocumentRulesEditor {
 
     changeRuleType(index: number) {
         const row = this.fields.at(index);
-        if (row.controls.type.value === 'DOCUMENT_SET_CONSTANT') {
-            row.controls.targetPath.markAsUntouched();
-            row.controls.value.markAsUntouched();
-        }
-        if (!['DOCUMENT_EXCLUDE_FIELD', 'DOCUMENT_SET_CONSTANT'].includes(row.controls.type.value) && !row.controls.targetPath.value.trim()) {
-            row.controls.targetPath.setValue(row.controls.sourcePath.value);
-        }
-        if (this.fields.at(index).controls.type.value !== 'DOCUMENT_CONVERT_FIELD') {
-            this.fields.at(index).patchValue({targetType: null, precision: null, scale: null});
-        }
+        row.reset({
+            sourcePath: '',
+            type: row.controls.type.value,
+            targetPath: '',
+            targetType: null,
+            precision: null,
+            scale: null,
+            valueType: null,
+            value: null,
+            defaultEnabled: false,
+            defaultType: null,
+            defaultValue: null
+        });
     }
 
     changeConstantType(index: number) {
         this.fields.at(index).controls.value.reset();
     }
 
+    changeDefault(index: number) {
+        this.fields.at(index).controls.defaultValue.markAsUntouched();
+    }
+
+    changeDefaultType(index: number) {
+        this.fields.at(index).controls.defaultValue.reset();
+    }
+
     value(): DocumentRules {
         return {mode: this.mode, fields: this.fields.getRawValue().map(row => {
             const exclude = row.type === 'DOCUMENT_EXCLUDE_FIELD';
             const convert = row.type === 'DOCUMENT_CONVERT_FIELD';
-            const constant = row.type === 'DOCUMENT_SET_CONSTANT';
+            const constant = row.type === 'DOCUMENT_CONSTANT';
             const sourcePath = constant ? [] : parseDocumentPath(row.sourcePath) ?? [];
             return {
                 type: row.type,
@@ -145,7 +176,10 @@ export class DocumentRulesEditor {
                 targetType: convert ? row.targetType : null,
                 precision: !convert || !row.targetType ? null : row.precision,
                 scale: !convert || row.targetType !== 'DECIMAL' ? null : row.scale,
-                ...(constant ? {value: this.constantValue(row.value, row.valueType)} : {})
+                ...(this.usesValue(row.type) ? {value: this.constantValue(row.value, row.valueType)} : {}),
+                ...(this.supportsDefault(row.type) && row.defaultEnabled
+                    ? convert && row.defaultType === 'ERROR' ? {errorAsDefault: true}
+                        : {defaultValue: this.constantValue(row.defaultValue, row.defaultType)} : {})
             };
         })};
     }
@@ -155,11 +189,14 @@ export class DocumentRulesEditor {
         return this.saved != null && JSON.stringify(this.value()) !== this.saved;
     }
 
-    private constantValue(value: string | null, type: DocumentConstantType): DocumentConstantValue | undefined {
+    private constantValue(value: string | null, type: DocumentDefaultType | null): DocumentConstantValue | undefined {
+        if (type === null || type === 'ERROR') {
+            return undefined;
+        }
         if (type === 'NULL') {
             return null;
         }
-        if (value === null) {
+        if (value === null || value === '') {
             return undefined;
         }
         if (type === 'STRING') {
@@ -187,22 +224,41 @@ export class DocumentRulesEditor {
         }
         rules.forEach((rule, i) => {
             const key = `rules.${i + (this.mode === 'ENTIRE_DOCUMENT' ? 1 : 0)}`;
-            const paths = rule.type === 'DOCUMENT_SET_CONSTANT' ? ['targetPath'] as const
+            const paths = rule.type === 'DOCUMENT_CONSTANT' ? ['targetPath'] as const
                 : rule.type === 'DOCUMENT_EXCLUDE_FIELD' ? ['sourcePath'] as const : ['sourcePath', 'targetPath'] as const;
             for (const path of paths) {
                 if (!rule[path]?.length) {
                     errors[`${key}.${path}`] = 'Enter a valid field path';
                 }
             }
-            if (!['DOCUMENT_COPY_FIELD', 'DOCUMENT_CONVERT_FIELD', 'DOCUMENT_EXCLUDE_FIELD', 'DOCUMENT_UNWIND_FIELD', 'DOCUMENT_SET_CONSTANT'].includes(rule.type)) {
-                errors[`${key}.type`] = 'Choose Copy, Convert, Exclude, Unwind or Set constant.';
+            if (!['DOCUMENT_COPY_FIELD', 'DOCUMENT_CONVERT_FIELD', 'DOCUMENT_EXCLUDE_FIELD', 'DOCUMENT_UNWIND_FIELD', 'DOCUMENT_CONSTANT'].includes(rule.type)) {
+                errors[`${key}.type`] = 'Choose Copy, Convert, Exclude, Unwind or Constant.';
             } else if (this.mode === 'SELECTED_FIELDS' && rule.type === 'DOCUMENT_EXCLUDE_FIELD') {
                 errors[`${key}.type`] = 'Exclude is only available in entire-document mode.';
             }
-            if (rule.type === 'DOCUMENT_SET_CONSTANT' && rule.value === undefined) {
-                errors[`${key}.value`] = this.fields.at(i).controls.value.value === null
-                    ? 'Value is required.'
-                    : 'Enter a valid value matching the selected type.';
+            const row = this.fields.at(i);
+            if (this.usesValue(rule.type)) {
+                if (!row.controls.valueType.value) {
+                    errors[`${key}.valueType`] = 'Choose a type.';
+                }
+                if (rule.value === undefined && (row.controls.valueType.value || !row.controls.value.value)) {
+                    errors[`${key}.value`] = !row.controls.value.value
+                        ? 'Value is required.'
+                        : 'Enter a valid value matching the selected type.';
+                }
+            }
+            if (this.supportsDefault(rule.type) && row.controls.defaultEnabled.value) {
+                if (!row.controls.defaultType.value) {
+                    errors[`${key}.defaultType`] = 'Choose a type.';
+                }
+                if (row.controls.defaultType.value === 'ERROR' && rule.type !== 'DOCUMENT_CONVERT_FIELD') {
+                    errors[`${key}.defaultType`] = 'Only Convert can return the conversion error.';
+                }
+                if (!rule.errorAsDefault && rule.defaultValue === undefined && (row.controls.defaultType.value || !row.controls.defaultValue.value)) {
+                    errors[`${key}.defaultValue`] = !row.controls.defaultValue.value
+                        ? 'Value is required.'
+                        : 'Enter a valid value matching the selected type.';
+                }
             }
             if (rule.type === 'DOCUMENT_CONVERT_FIELD' && !rule.targetType) {
                 errors[`${key}.targetType`] = 'Choose a target type for Convert.';
@@ -241,7 +297,7 @@ export class DocumentRulesEditor {
 
     visibleError(index: number, field: string, server?: MappingError): string | null {
         const row = this.fields.at(index);
-        if (row.controls.type.value !== 'DOCUMENT_SET_CONSTANT' || row.get(field)?.touched) {
+        if ((!this.usesValue(row.controls.type.value) && field !== 'defaultValue') || row.get(field)?.touched) {
             return this.error(index, field, server);
         }
         const key = `rules.${index + (this.mode === 'ENTIRE_DOCUMENT' ? 1 : 0)}.${field}`;

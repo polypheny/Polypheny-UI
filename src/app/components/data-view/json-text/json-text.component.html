@@ -1,3 +1,4 @@
 <div class="json-viewer">
-    <ngx-json-viewer [json]="json()" [expanded]="expanded()"></ngx-json-viewer>
+    <app-json-error-viewer *ngIf="fieldErrors().length; else value" [value]="json()" [fieldErrors]="fieldErrors()" [expanded]="expanded()"></app-json-error-viewer>
+    <ng-template #value><ngx-json-viewer [json]="json()" [expanded]="expanded()"></ngx-json-viewer></ng-template>
 </div>

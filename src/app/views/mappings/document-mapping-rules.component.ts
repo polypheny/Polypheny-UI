@@ -3,6 +3,7 @@ import {Component, EventEmitter, inject, Input, OnChanges, OnDestroy, Output, Si
 import {FormControl, ReactiveFormsModule, Validators} from '@angular/forms';
 import {ButtonModule, FormModule, SpinnerModule} from '@coreui/angular';
 import {Subscription} from 'rxjs';
+import {TooltipModule} from 'ngx-bootstrap/tooltip';
 import {DocumentSchema, DocumentSchemaSource, MappingError} from './mapping.model';
 import {DocumentRulesEditor} from './document-mapping-rules';
 import {MappingService} from '../../services/mapping.service';
@@ -11,7 +12,7 @@ import {DocumentSourcePathComponent} from './document-source-path.component';
 @Component({
     selector: 'app-document-mapping-rules',
     standalone: true,
-    imports: [CommonModule, ReactiveFormsModule, ButtonModule, FormModule, SpinnerModule, DocumentSourcePathComponent],
+    imports: [CommonModule, ReactiveFormsModule, ButtonModule, FormModule, SpinnerModule, DocumentSourcePathComponent, TooltipModule],
     templateUrl: './document-mapping-rules.component.html',
     styleUrls: ['./document-mapping-rules.component.scss']
 })
@@ -37,7 +38,7 @@ export class DocumentMappingRulesComponent implements OnChanges, OnDestroy {
             this.subscription = this.editor.form.valueChanges.subscribe(() => this.rulesChange.emit());
         }
         const identity = this.source && JSON.stringify('mappingId' in this.source
-            ? [this.source.adapterId, this.source.mappingId, this.source.expectedRevision]
+            ? [this.source.adapterId, this.source.mappingId]
             : [this.source.adapterId, this.source.sourceEntityId, this.source.sourceAllocationId]);
         if (identity !== this.sourceIdentity) {
             this.sourceIdentity = identity;
@@ -50,6 +51,15 @@ export class DocumentMappingRulesComponent implements OnChanges, OnDestroy {
 
     get canDiscover(): boolean {
         return !!this.source && !this.disabled && !this.discovering && this.sampleSize.valid;
+    }
+
+    tooltipError(index: number, field: string): string | null {
+        const value = this.editor.fields.at(index).get(field)?.value;
+        if ((['sourcePath', 'targetPath', 'value', 'defaultValue'].includes(field) && !value?.trim())
+            || (['targetType', 'valueType', 'defaultType'].includes(field) && !value)) {
+            return null;
+        }
+        return this.editor.visibleError(index, field, this.serverError);
     }
 
     discover() {

@@ -1,0 +1,27 @@
+:host {
+  display: block;
+  font-family: monospace;
+}
+
+.field-error {
+  display: flex;
+  align-items: baseline;
+  gap: .5rem;
+  margin: .25rem 0 .25rem 1rem;
+
+  details {
+    min-width: 0;
+  }
+}
+
+.field-name {
+  color: #92278f;
+}
+
+.nested-field {
+  margin-left: 1rem;
+}
+
+.text-break {
+  white-space: normal;
+}

@@ -96,6 +96,7 @@ import {MediaComponent} from './data-view/media/media.component';
 import {DeleteConfirmComponent} from './delete-confirm/delete-confirm.component';
 import {ExpandableTextComponent} from './data-view/expandable-text/expandable-text.component';
 import {JsonTextComponent} from './data-view/json-text/json-text.component';
+import {JsonErrorViewerComponent} from './data-view/json-error-viewer/json-error-viewer.component';
 import {NgxJsonViewerModule} from 'ngx-json-viewer';
 import {JsonEditorComponent} from './json/json-editor.component';
 import {JsonElemComponent} from './json/json-elem/json-elem.component';
@@ -156,6 +157,7 @@ import {AutocompleteComponent} from './autocomplete/autocomplete.component';
         ModalModule.forRoot(),
         CarouselModule,
         NgxJsonViewerModule,
+        JsonErrorViewerComponent,
         DatesPipeModule,
         ToastComponent,
         BgColorDirective,

@@ -3,7 +3,7 @@
 .source-combo .form-select.is-invalid { --cui-form-select-bg-icon: none; padding-right: 2.25rem; }
 .browse-fields { position: absolute; right: 0; top: 0; height: 100%; width: 2.25rem; border: 0; background: transparent; color: inherit; }
 .path-popup { width: 100%; max-height: 320px; overflow: auto; background: var(--cui-body-bg, white); color: var(--cui-body-color, #212529); border: 1px solid var(--cui-border-color, #ccc); border-radius: .375rem; box-shadow: 0 .25rem .75rem #0002; }
-.path-node { display: flex; align-items: center; padding-right: .5rem; }
+.path-node { display: flex; min-width: 0; align-items: center; padding-right: .5rem; }
 .path-node.active, .path-node:hover { background: var(--cui-tertiary-bg, #e9ecef); }
 .select-node { border: 0; background: transparent; color: inherit; }
 tree-node-expander { display: flex; align-items: center; justify-content: center; align-self: stretch; flex: 0 0 1.5rem; }
@@ -13,7 +13,7 @@ tree-node-expander { display: flex; align-items: center; justify-content: center
     mask: url('/assets/img/expander.svg') center / contain no-repeat;
 }
 .select-node { display: flex; justify-content: space-between; gap: .75rem; width: 100%; min-width: 0; text-align: left; padding: .4rem 0; }
-.select-node span { overflow-wrap: anywhere; }
-.select-node small { opacity: .65; }
+.select-node span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.select-node small { max-width: 60%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .65; }
 .select-node:disabled { opacity: .45; }
 .popup-message { padding: .75rem; margin: 0; font-size: .875rem; }

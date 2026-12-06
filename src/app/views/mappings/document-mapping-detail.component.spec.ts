@@ -1,6 +1,7 @@
 import {HttpClientTestingModule, HttpTestingController} from '@angular/common/http/testing';
 import {Component, signal} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
+import {By} from '@angular/platform-browser';
 import {provideNoopAnimations} from '@angular/platform-browser/animations';
 import {provideRouter, Router} from '@angular/router';
 import {RouterTestingHarness} from '@angular/router/testing';
@@ -11,6 +12,7 @@ import {DataModel} from '../../models/ui-request.model';
 import {CatalogService} from '../../services/catalog.service';
 import {WebuiSettingsService} from '../../services/webui-settings.service';
 import {DocumentMappingDetailComponent} from './document-mapping-detail.component';
+import {DocumentMappingRulesComponent} from './document-mapping-rules.component';
 import {MappingUnsavedChangesGuard} from './mapping-unsaved-changes.guard';
 
 @Component({standalone: true, template: 'Mapping list'})
@@ -18,6 +20,8 @@ class MappingListStubComponent {}
 
 describe('DocumentMappingDetailComponent', () => {
     const detail = {
+        availableRules: [{type: 'DOCUMENT_COPY_FIELD', label: 'Copy'}, {type: 'DOCUMENT_CONVERT_FIELD', label: 'Convert'},
+            {type: 'DOCUMENT_UNWIND_FIELD', label: 'Unwind'}, {type: 'DOCUMENT_CONSTANT', label: 'Constant'}, {type: 'DOCUMENT_EXCLUDE_FIELD', label: 'Exclude'}],
         mappingId: 31, mappingName: 'Customer documents', adapterId: 7, adapterName: 'json_source',
         sourceModel: DataModel.DOCUMENT, targetModel: DataModel.DOCUMENT, kind: 'PHYSICAL_TO_LOGICAL', namespaceName: 'reports', logicalCollectionName: 'archive',
         namespaceId: 3, targetEntityId: 70, namespaceCaseSensitive: false,
@@ -65,7 +69,12 @@ describe('DocumentMappingDetailComponent', () => {
         http = TestBed.inject(HttpTestingController);
     });
 
-    afterEach(() => http.verify());
+    afterEach(() => {
+        http.verify();
+        TestBed.resetTestingModule();
+        // CoreUI appends its animated backdrops to the body, outside the test fixture.
+        document.querySelectorAll('.modal-backdrop').forEach(backdrop => backdrop.remove());
+    });
 
     function changeName(harness: RouterTestingHarness, id: string, value: string) {
         const input = harness.routeNativeElement.querySelector<HTMLInputElement>(`#${id}`);
@@ -91,6 +100,115 @@ describe('DocumentMappingDetailComponent', () => {
         request.flush({mappings});
     }
 
+    it('discards an invalid constant edit on the first Cancel click and reloads the saved value', async () => {
+        const editorUrl = '/views/mappings/document/31?returnSourceAdapterId=7&returnSourceNamespace=files&returnSourceTable=customers.json';
+        const harness = await RouterTestingHarness.create(editorUrl);
+        const router = TestBed.inject(Router);
+        http.expectOne('/api/getMapping').flush(detail);
+        flushMappingList();
+        harness.detectChanges();
+        const component = harness.routeDebugElement.componentInstance as DocumentMappingDetailComponent;
+        component.rules.add();
+        component.rules.fields.at(0).patchValue({type: 'DOCUMENT_CONSTANT', targetPath: 'system', valueType: 'STRING', value: 'configured'});
+        harness.detectChanges();
+        harness.routeNativeElement.querySelector<HTMLButtonElement>('button[type="submit"]').click();
+        const saved = {...detail, revision: 'constant-saved', documentRules: component.rules.value()};
+        http.expectOne('/api/updateDocumentMapping').flush(saved);
+        flushMappingList([saved]);
+        harness.detectChanges();
+
+        const value = harness.routeNativeElement.querySelector<HTMLInputElement>('input[aria-label="Constant value for rule 1"]');
+        const cancel = harness.routeNativeElement.querySelector<HTMLButtonElement>('.editor-actions button:first-child');
+        Object.assign((harness.fixture.nativeElement as HTMLElement).style, {position: 'fixed', inset: '0', overflow: 'auto', background: 'white'});
+        cancel.scrollIntoView({block: 'center'});
+        value.focus({preventScroll: true});
+        value.value = '';
+        value.dispatchEvent(new Event('input'));
+        harness.detectChanges();
+        expect(component.rules.form.invalid).toBeTrue();
+        expect(harness.routeNativeElement.querySelector<HTMLButtonElement>('button[type="submit"]').disabled).toBeTrue();
+        expect(value.classList.contains('is-invalid')).toBeTrue();
+        expect(component.rules.fields.at(0).controls.value.touched).toBeFalse();
+        expect(component.rules.changed).toBeTrue();
+
+        cancel.scrollIntoView({block: 'center'});
+        const bounds = cancel.getBoundingClientRect();
+        const point = {clientX: bounds.left + bounds.width / 2, clientY: bounds.top + bounds.height / 2};
+        const down = new MouseEvent('mousedown', {...point, bubbles: true, cancelable: true});
+        cancel.dispatchEvent(down);
+        expect(down.defaultPrevented).toBeFalse();
+        cancel.focus({preventScroll: true});
+        harness.detectChanges();
+        expect(document.activeElement).toBe(cancel);
+        expect(Math.abs(cancel.getBoundingClientRect().top - bounds.top)).toBeLessThan(1);
+        expect(value.classList.contains('is-invalid')).toBeTrue();
+        expect(harness.routeNativeElement.querySelector('.invalid-feedback')).toBeNull();
+        const hit = document.elementFromPoint(point.clientX, point.clientY) as HTMLElement;
+        expect(cancel.contains(hit)).withContext(JSON.stringify({hit: hit?.tagName, prevented: down.defaultPrevented,
+            before: bounds.toJSON(), after: cancel.getBoundingClientRect().toJSON()})).toBeTrue();
+        hit?.dispatchEvent(new MouseEvent('mouseup', {...point, bubbles: true}));
+        hit?.click();
+        await new Promise<void>(resolve => setTimeout(resolve, 0));
+        harness.detectChanges();
+        const dialog = harness.routeNativeElement.querySelector('c-modal:not([aria-hidden])');
+        expect(dialog).withContext('Cancel must open the discard dialog without a second click.').not.toBeNull();
+        if (!dialog) {
+            return;
+        }
+        dialog.querySelector<HTMLButtonElement>('c-modal-footer button:first-child').click();
+        await harness.fixture.whenStable();
+        expect(router.url).toBe(editorUrl);
+        expect(value.value).toBe('');
+        expect(component.rules.form.invalid).toBeTrue();
+        http.expectNone('/api/updateDocumentMapping');
+
+        cancel.click();
+        await new Promise<void>(resolve => setTimeout(resolve, 0));
+        harness.detectChanges();
+        harness.routeNativeElement.querySelector<HTMLButtonElement>('c-modal:not([aria-hidden]) c-modal-footer button:last-child').click();
+        await harness.fixture.whenStable();
+        expect(router.url).toBe('/views/mappings/source/7?sourceNamespace=files&sourceTable=customers.json');
+        http.expectNone('/api/updateDocumentMapping');
+        await harness.navigateByUrl(editorUrl);
+        http.expectOne('/api/getMapping').flush(saved);
+        flushMappingList([saved]);
+        harness.detectChanges();
+        expect(harness.routeNativeElement.querySelector<HTMLInputElement>('input[aria-label="Constant value for rule 1"]').value).toBe('configured');
+    });
+
+    it('keeps discovered fields after saving and uses the latest revision when discovering again', async () => {
+        const harness = await RouterTestingHarness.create('/views/mappings/document/31');
+        http.expectOne('/api/getMapping').flush(detail);
+        flushMappingList();
+        harness.detectChanges();
+        const component = harness.routeDebugElement.componentInstance as DocumentMappingDetailComponent;
+        const rules = harness.routeDebugElement.query(By.directive(DocumentMappingRulesComponent)).componentInstance as DocumentMappingRulesComponent;
+        rules.discover();
+        const discovery = http.expectOne('/api/discoverDocumentMappingSchema');
+        expect(discovery.request.body).toEqual({adapterId: 7, mappingId: 31, expectedRevision: 'original', sampleSize: 10});
+        discovery.flush({fields: [{path: ['name'], types: ['VARCHAR']}], sampledDocuments: 10, truncated: false});
+        harness.detectChanges();
+        const schema = rules.schema;
+        component.rules.add();
+        component.rules.fields.at(0).controls.sourcePath.setValue('name');
+        harness.detectChanges();
+        harness.routeNativeElement.querySelector<HTMLButtonElement>('button[type="submit"]').click();
+        const saved = {...detail, revision: 'saved', documentRules: component.rules.value()};
+        http.expectOne('/api/updateDocumentMapping').flush(saved);
+        flushMappingList([saved]);
+        harness.detectChanges();
+        expect(harness.routeDebugElement.query(By.directive(DocumentMappingRulesComponent)).componentInstance).toBe(rules);
+        expect(rules.schema).toBe(schema);
+        http.expectNone('/api/discoverDocumentMappingSchema');
+        rules.discover();
+        const refresh = http.expectOne('/api/discoverDocumentMappingSchema');
+        expect(refresh.request.body).toEqual({adapterId: 7, mappingId: 31, expectedRevision: 'saved', sampleSize: 10});
+        refresh.flush({fields: [{path: ['name'], types: ['VARCHAR']}, {path: ['age'], types: ['INTEGER']}],
+            sampledDocuments: 10, truncated: false});
+        harness.detectChanges();
+        expect(rules.schema.fields.length).toBe(2);
+    });
+
     it('saves manual field rules without requiring a name change and restores the saved rules', async () => {
         const harness = await RouterTestingHarness.create('/views/mappings/document/31');
         http.expectOne('/api/getMapping').flush(detail);
@@ -100,23 +218,25 @@ describe('DocumentMappingDetailComponent', () => {
         component.rules.add();
         component.rules.fields.at(0).patchValue({sourcePath: 'customer.name', type: 'DOCUMENT_COPY_FIELD', targetPath: 'buyer.fullName'});
         component.rules.add();
-        component.rules.fields.at(1).patchValue({sourcePath: 'amount', type: 'DOCUMENT_CONVERT_FIELD', targetPath: 'payment.total', targetType: 'INTEGER'});
+        component.rules.fields.at(1).patchValue({sourcePath: 'amount', type: 'DOCUMENT_CONVERT_FIELD', targetPath: 'payment.total', targetType: 'INTEGER', defaultEnabled: true, defaultType: 'NUMBER', defaultValue: '0'});
         component.rules.add();
         const constant = component.rules.fields.at(2);
-        constant.patchValue({type: 'DOCUMENT_SET_CONSTANT', targetPath: 'system'});
+        constant.patchValue({type: 'DOCUMENT_CONSTANT', targetPath: 'system', valueType: 'STRING'});
         harness.detectChanges();
         expect(constant.controls.value.touched).toBeFalse();
         expect(component.canSaveNames).toBeFalse();
         component.saveNames();
         http.expectNone('/api/updateDocumentMapping');
         constant.controls.value.setValue('CRM');
+        component.rules.add();
+        component.rules.fields.at(3).patchValue({type: 'DOCUMENT_COPY_FIELD', sourcePath: 'status', defaultEnabled: true, defaultType: 'STRING', defaultValue: 'unknown'});
         harness.detectChanges();
         expect(component.canSaveNames).toBeTrue();
         const documentRules = component.rules.value();
         component.saveNames();
         const request = http.expectOne('/api/updateDocumentMapping');
         expect(request.request.body.documentRules).toEqual(documentRules);
-        expect(request.request.body.documentRules.fields.map(field => field.type)).toEqual(['DOCUMENT_COPY_FIELD', 'DOCUMENT_CONVERT_FIELD', 'DOCUMENT_SET_CONSTANT']);
+        expect(request.request.body.documentRules.fields.map(field => field.type)).toEqual(['DOCUMENT_COPY_FIELD', 'DOCUMENT_CONVERT_FIELD', 'DOCUMENT_CONSTANT', 'DOCUMENT_COPY_FIELD']);
         request.flush({...detail, revision: 'rules-saved', documentRules});
         flushMappingList();
         harness.detectChanges();
@@ -270,6 +390,16 @@ describe('DocumentMappingDetailComponent', () => {
         expect(view.textContent).toContain('Unconfigured source fields pass through.');
         expect(sidebar.setNodes.calls.mostRecent().args[0][0].children[0].name).toBe('Archived customers');
         expect(getSnapshot).toHaveBeenCalledTimes(1);
+    });
+
+    it('displays the saved namespace rather than the first available namespace', async () => {
+        const harness = await RouterTestingHarness.create('/views/mappings/document/31');
+        http.expectOne('/api/getMapping').flush({...detail, namespaceId: 4, namespaceName: 'analytics'});
+        flushMappingList();
+        harness.detectChanges();
+        const component = harness.routeDebugElement.componentInstance as DocumentMappingDetailComponent;
+        expect(component.names.controls.targetNamespaceId.value).toBe(4);
+        expect(harness.routeNativeElement.querySelector<HTMLSelectElement>('#document-mapping-namespace').selectedOptions[0].text).toBe('analytics');
     });
 
     it('checks the collection name in the selected namespace', async () => {

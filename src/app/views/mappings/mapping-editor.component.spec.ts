@@ -1311,6 +1311,25 @@ describe('MappingEditorComponent', () => {
         expect(toast.success).not.toHaveBeenCalled();
     });
 
+    it('displays saved rule, conversion type and namespace selections after loading and reloading', () => {
+        loadConversionField();
+        detail.rules[0].type = 'REL_CONVERT_COLUMN';
+        detail.columns[0] = {...detail.columns[0], type: 'DECIMAL', typeDisplay: 'DECIMAL(10, 2)', precision: 10, scale: 2};
+        detail.namespaceId = 2;
+        detail.namespaceName = 'reports';
+        catalog.namespaces.set(new Map([...catalog.namespaces(), [2, {id: 2, name: 'reports', dataModel: DataModel.RELATIONAL, caseSensitive: false}]]));
+        for (let reload = 0; reload < 2; reload++) {
+            route.paramMap.next(convertToParamMap({adapterId: '7', mappingId: '31'}));
+            fixture.detectChanges();
+            const root: HTMLElement = fixture.nativeElement;
+            expect(root.querySelector<HTMLSelectElement>('[aria-label="Rule for id"]').selectedOptions[0].text).toBe('Convert');
+            expect(root.querySelector<HTMLSelectElement>('[aria-label="Target type for id"]').selectedOptions[0].value).toBe('DECIMAL');
+            expect(root.querySelector<HTMLSelectElement>('#target-namespace').selectedOptions[0].text.trim()).toBe('reports');
+            expect(component.columns.at(0).get('ruleType').value).toBe('REL_CONVERT_COLUMN');
+            expect(component.columns.at(0).get('targetType').value).toBe('DECIMAL');
+        }
+    });
+
     it('uses backend rule options and keeps type and nullability separate without redundant tabs', async () => {
         detail.availableRules[0].label = 'Server copy label';
         fixture.detectChanges();

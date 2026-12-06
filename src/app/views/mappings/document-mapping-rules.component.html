@@ -15,114 +15,154 @@
         <div class="schema-discovery-controls">
             <label class="form-label" for="document-schema-sample-size">Number of documents to sample (1-1000):</label>
             <input cFormControl id="document-schema-sample-size" type="number" [formControl]="sampleSize" min="1" max="1000" step="1" aria-label="Documents to sample"
-                   [class.is-invalid]="sampleSize.invalid" [attr.aria-describedby]="sampleSize.invalid ? 'document-schema-sample-error' : null" [readOnly]="discovering">
+                   [class.is-invalid]="sampleSize.invalid" [tooltip]="sampleSize.invalid ? 'The valid range is 1 - 1000.' : null" container="body" placement="top" triggers="mouseenter:mouseleave focusin:focusout" [readOnly]="discovering">
             <button cButton [color]="schema?.fields?.length ? 'success' : 'light'" type="button" [disabled]="!canDiscover" (click)="discover()">
                 <c-spinner *ngIf="discovering" size="sm" aria-hidden="true"></c-spinner>
                 {{ discovering ? 'Discovering…' : 'Discover schema' }}
             </button>
         </div>
     </div>
-    <p *ngIf="sampleSize.invalid" id="document-schema-sample-error" class="text-danger small" role="alert">The valid range is 1 - 1000.</p>
     <p *ngIf="discoveryError" class="text-danger small" role="alert">{{ discoveryError }}</p>
     <p *ngIf="schema && !schema.sampledDocuments" class="text-body-secondary small" role="status">The source collection is empty.</p>
     <p *ngIf="schema?.sampledDocuments && !schema.fields.length" class="text-body-secondary small" role="status">No fields were found in this sample.</p>
     <p *ngIf="schema?.truncated" class="text-warning small" role="status">Discovery was truncated. Some paths are not shown; you can enter them manually.</p>
     <div class="field-heading">
         <span class="mapping-section-title mb-0">{{ editor.mode === 'ENTIRE_DOCUMENT' ? 'Field rules' : 'Selected fields' }}</span>
-        <button cButton color="light" size="sm" type="button" aria-label="Add field rule" (click)="editor.add()">+ Add field rule</button>
+        <button cButton color="light" size="sm" type="button" aria-label="Add field rule" [tooltip]="editor.error(-1, '', serverError)" container="body" placement="top" triggers="mouseenter:mouseleave focusin:focusout" (click)="editor.add()">+ Add field rule</button>
     </div>
     <div class="table-responsive" *ngIf="editor.fields.length">
+        <!-- Keep validation feedback outside the table layout so it does not move the editor actions. -->
         <table class="table field-rules" formArrayName="fields" aria-label="Document field rules">
             <colgroup>
                 <col>
                 <col class="rule-action">
                 <col>
-                <col>
+                <col class="rule-target-type">
+                <col class="rule-default">
                 <col class="remove-rule">
             </colgroup>
             <thead><tr>
                 <th scope="col">Source path</th>
-                <th scope="col">Action</th>
+                <th scope="col">Rules</th>
                 <th scope="col">Target path</th>
                 <th scope="col">Target type</th>
+                <th scope="col">Default</th>
                 <th scope="col"><span class="visually-hidden">Remove rule</span></th>
             </tr></thead>
             <tbody *ngFor="let row of editor.fields.controls; let i = index" [formGroupName]="i">
                 <tr>
                     <td>
-                        <span *ngIf="row.controls.type.value === 'DOCUMENT_SET_CONSTANT'">—</span>
-                        <app-document-source-path *ngIf="row.controls.type.value !== 'DOCUMENT_SET_CONSTANT'" [control]="row.controls.sourcePath" [fields]="schema?.fields || []" [disabled]="disabled"
+                        <app-document-source-path *ngIf="row.controls.type.value !== 'DOCUMENT_CONSTANT'" [control]="row.controls.sourcePath" [fields]="schema?.fields || []" [disabled]="disabled"
                                                   [label]="'Source path for rule ' + (i + 1)" [invalid]="!!editor.error(i, 'sourcePath', serverError)"></app-document-source-path>
-                        <div class="invalid-feedback d-block" *ngIf="row.controls.type.value !== 'DOCUMENT_SET_CONSTANT' && row.controls.sourcePath.value.trim() && editor.error(i, 'sourcePath', serverError) as error">{{ error }}</div>
                     </td>
                     <td>
-                        <select cSelect formControlName="type" (change)="editor.changeRuleType(i)" [attr.aria-label]="'Action for rule ' + (i + 1)">
-                            <option value="DOCUMENT_COPY_FIELD">Copy</option>
-                            <option value="DOCUMENT_CONVERT_FIELD">Convert</option>
-                            <option value="DOCUMENT_UNWIND_FIELD">Unwind</option>
-                            <option value="DOCUMENT_SET_CONSTANT">Set constant</option>
-                            <option *ngIf="editor.mode === 'ENTIRE_DOCUMENT' || row.controls.type.value === 'DOCUMENT_EXCLUDE_FIELD'"
-                                    [disabled]="editor.mode !== 'ENTIRE_DOCUMENT'" [value]="'DOCUMENT_EXCLUDE_FIELD'">Exclude</option>
+                        <select cSelect formControlName="type" (change)="editor.changeRuleType(i)" [attr.aria-label]="'Rule for row ' + (i + 1)"
+                                [class.is-invalid]="editor.error(i, 'type', serverError) || editor.error(i, '', serverError)"
+                                [tooltip]="tooltipError(i, 'type') || editor.error(i, '', serverError)" container="body" placement="top" triggers="mouseenter:mouseleave focusin:focusout">
+                            <ng-container *ngFor="let rule of editor.availableRules">
+                                <option *ngIf="rule.type !== 'DOCUMENT_EXCLUDE_FIELD' || editor.mode === 'ENTIRE_DOCUMENT' || row.controls.type.value === rule.type"
+                                        [disabled]="rule.type === 'DOCUMENT_EXCLUDE_FIELD' && editor.mode !== 'ENTIRE_DOCUMENT'" [value]="rule.type">{{ rule.label }}</option>
+                            </ng-container>
                         </select>
-                        <div class="invalid-feedback d-block" *ngIf="editor.error(i, 'type', serverError) as error">{{ error }}</div>
                     </td>
                     <td>
-                        <span *ngIf="row.controls.type.value === 'DOCUMENT_EXCLUDE_FIELD'">—</span>
                         <input *ngIf="row.controls.type.value !== 'DOCUMENT_EXCLUDE_FIELD'"
-                               cFormControl formControlName="targetPath" placeholder="Enter a valid field path" [attr.aria-label]="'Target path for rule ' + (i + 1)"
-                               [class.is-invalid]="editor.error(i, 'targetPath', serverError)">
-                        <div class="invalid-feedback d-block" *ngIf="row.controls.targetPath.value.trim() && editor.visibleError(i, 'targetPath', serverError) as error">{{ error }}</div>
+                               cFormControl formControlName="targetPath" placeholder="Field path" [attr.aria-label]="'Target path for rule ' + (i + 1)"
+                               [class.is-invalid]="editor.error(i, 'targetPath', serverError)"
+                               [tooltip]="tooltipError(i, 'targetPath')" container="body" placement="top" triggers="mouseenter:mouseleave focusin:focusout">
                     </td>
                     <td>
-                        <span *ngIf="row.controls.type.value === 'DOCUMENT_EXCLUDE_FIELD'">—</span>
                         <span *ngIf="row.controls.type.value === 'DOCUMENT_COPY_FIELD' || row.controls.type.value === 'DOCUMENT_UNWIND_FIELD'">Keep original</span>
-                        <ng-container *ngIf="row.controls.type.value === 'DOCUMENT_SET_CONSTANT'">
-                            <select cSelect formControlName="valueType" (change)="editor.changeConstantType(i)" [attr.aria-label]="'Constant type for rule ' + (i + 1)">
+                        <ng-container *ngIf="editor.usesValue(row.controls.type.value)">
+                            <select cSelect formControlName="valueType" aria-required="true" (change)="editor.changeConstantType(i)" [attr.aria-label]="'Constant type for rule ' + (i + 1)"
+                                    [class.is-invalid]="editor.error(i, 'valueType', serverError)"
+                                    [tooltip]="tooltipError(i, 'valueType')" container="body" placement="top" triggers="mouseenter:mouseleave focusin:focusout">
+                                <option [ngValue]="null" disabled hidden>Select type</option>
                                 <option value="STRING">String</option>
                                 <option value="NUMBER">Number</option>
                                 <option value="BOOLEAN">Boolean</option>
                                 <option value="NULL">Null</option>
                             </select>
-                            <label class="form-label mt-2 mb-1" [attr.for]="'document-constant-value-' + i">Value:</label>
-                            <input *ngIf="row.controls.valueType.value === 'NULL'" cFormControl value="null" readonly
-                                   [id]="'document-constant-value-' + i" [attr.aria-label]="'Constant value for rule ' + (i + 1)">
-                            <select *ngIf="row.controls.valueType.value === 'BOOLEAN'" cSelect formControlName="value"
-                                    [id]="'document-constant-value-' + i" [attr.aria-label]="'Constant value for rule ' + (i + 1)" [class.is-invalid]="editor.error(i, 'value', serverError)">
-                                <option [ngValue]="null" disabled hidden>Select a value</option>
-                                <option value="true">true</option>
-                                <option value="false">false</option>
-                            </select>
-                            <input *ngIf="row.controls.valueType.value === 'STRING' || row.controls.valueType.value === 'NUMBER'" cFormControl formControlName="value"
-                                   [attr.inputmode]="row.controls.valueType.value === 'NUMBER' ? 'decimal' : null"
-                                   [id]="'document-constant-value-' + i" [attr.aria-label]="'Constant value for rule ' + (i + 1)" [class.is-invalid]="editor.error(i, 'value', serverError)">
-                            <div class="invalid-feedback d-block" *ngIf="editor.visibleError(i, 'value', serverError) as error">{{ error }}</div>
+                            <div class="type-parameters">
+                                <label [attr.for]="'document-constant-value-' + i">Value:
+                                    <input *ngIf="row.controls.valueType.value === 'NULL'" cFormControl value="null" disabled
+                                           [id]="'document-constant-value-' + i" [attr.aria-label]="'Constant value for rule ' + (i + 1)">
+                                    <select *ngIf="row.controls.valueType.value === 'BOOLEAN'" cSelect formControlName="value" aria-required="true"
+                                            [id]="'document-constant-value-' + i" [attr.aria-label]="'Constant value for rule ' + (i + 1)" [class.is-invalid]="editor.error(i, 'value', serverError)"
+                                            [tooltip]="tooltipError(i, 'value')" container="body" placement="top" triggers="mouseenter:mouseleave focusin:focusout">
+                                        <option [ngValue]="null" disabled hidden>Select a value</option>
+                                        <option value="true">true</option>
+                                        <option value="false">false</option>
+                                    </select>
+                                    <input *ngIf="!row.controls.valueType.value || row.controls.valueType.value === 'STRING' || row.controls.valueType.value === 'NUMBER'" cFormControl formControlName="value" aria-required="true"
+                                           [attr.inputmode]="row.controls.valueType.value === 'NUMBER' ? 'decimal' : null"
+                                           [id]="'document-constant-value-' + i" [attr.aria-label]="'Constant value for rule ' + (i + 1)" [class.is-invalid]="editor.error(i, 'value', serverError)"
+                                           [tooltip]="tooltipError(i, 'value')" container="body" placement="top" triggers="mouseenter:mouseleave focusin:focusout">
+                                </label>
+                            </div>
                         </ng-container>
                         <ng-container *ngIf="row.controls.type.value === 'DOCUMENT_CONVERT_FIELD'">
                             <select cSelect formControlName="targetType" (change)="editor.changeType(i)" [attr.aria-label]="'Target type for rule ' + (i + 1)"
-                                    [class.is-invalid]="editor.error(i, 'targetType', serverError)">
-                                <option [ngValue]="null" disabled hidden>Select a target type</option>
+                                    [class.is-invalid]="editor.error(i, 'targetType', serverError)"
+                                    [tooltip]="tooltipError(i, 'targetType')" container="body" placement="top" triggers="mouseenter:mouseleave focusin:focusout">
+                                <option [ngValue]="null" disabled hidden>Select type</option>
                                 <option *ngFor="let type of editor.targetTypes" [ngValue]="type">{{ type }}</option>
                             </select>
-                            <div class="invalid-feedback d-block" *ngIf="row.controls.targetType.value && editor.error(i, 'targetType', serverError) as error">{{ error }}</div>
                             <div class="type-parameters" *ngIf="editor.parameters(row.controls.targetType.value) as parameters">
                                 <label>{{ row.controls.targetType.value === 'VARCHAR' ? 'Length' : 'Precision' }}
                                     <input cFormControl type="number" formControlName="precision" step="1" [min]="parameters.minPrecision" [max]="parameters.maxPrecision"
-                                           [attr.placeholder]="parameters.defaultPrecision" [attr.aria-label]="'Precision or length for rule ' + (i + 1)">
+                                           [attr.placeholder]="parameters.defaultPrecision" [attr.aria-label]="'Precision or length for rule ' + (i + 1)"
+                                           [class.is-invalid]="editor.error(i, 'precision', serverError)" [tooltip]="tooltipError(i, 'precision')"
+                                           container="body" placement="top" triggers="mouseenter:mouseleave focusin:focusout">
                                 </label>
                                 <label *ngIf="row.controls.targetType.value === 'DECIMAL'">Scale
                                     <input cFormControl type="number" formControlName="scale" step="1" min="0" [max]="row.controls.precision.value ?? parameters.defaultPrecision"
-                                           [attr.placeholder]="parameters.defaultScale" [attr.aria-label]="'Scale for rule ' + (i + 1)">
+                                           [attr.placeholder]="parameters.defaultScale" [attr.aria-label]="'Scale for rule ' + (i + 1)"
+                                           [class.is-invalid]="editor.error(i, 'scale', serverError)" [tooltip]="tooltipError(i, 'scale')"
+                                           container="body" placement="top" triggers="mouseenter:mouseleave focusin:focusout">
                                 </label>
                             </div>
-                            <div class="invalid-feedback d-block" *ngIf="editor.error(i, 'precision', serverError) as error">{{ error }}</div>
-                            <div class="invalid-feedback d-block" *ngIf="editor.error(i, 'scale', serverError) as error">{{ error }}</div>
+                        </ng-container>
+                    </td>
+                    <td>
+                        <ng-container *ngIf="editor.supportsDefault(row.controls.type.value)">
+                            <label class="default-option">
+                                <input cFormCheckInput type="checkbox" formControlName="defaultEnabled" (change)="editor.changeDefault(i)"
+                                       [attr.aria-label]="(row.controls.type.value === 'DOCUMENT_COPY_FIELD' ? 'Set if missing' : 'Set if failed') + ' for rule ' + (i + 1)">
+                                {{ row.controls.type.value === 'DOCUMENT_COPY_FIELD' ? 'Set if missing' : 'Set if failed' }}
+                            </label>
+                            <div *ngIf="row.controls.defaultEnabled.value" class="scalar-value default-value">
+                                <select cSelect formControlName="defaultType" aria-required="true" (change)="editor.changeDefaultType(i)" [attr.aria-label]="'Default type for rule ' + (i + 1)"
+                                        [class.is-invalid]="editor.error(i, 'defaultType', serverError)"
+                                        [tooltip]="tooltipError(i, 'defaultType')" container="body" placement="top" triggers="mouseenter:mouseleave focusin:focusout">
+                                    <option [ngValue]="null" disabled hidden>Select type</option>
+                                    <option value="STRING">String</option>
+                                    <option value="NUMBER">Number</option>
+                                    <option value="BOOLEAN">Boolean</option>
+                                    <option value="NULL">Null</option>
+                                    <option *ngIf="row.controls.type.value === 'DOCUMENT_CONVERT_FIELD'" [value]="'ERROR'">Error</option>
+                                </select>
+                                <input *ngIf="row.controls.defaultType.value === 'NULL'" cFormControl value="null" disabled
+                                       [attr.aria-label]="'Default value for rule ' + (i + 1)">
+                                <select *ngIf="row.controls.defaultType.value === 'BOOLEAN'" cSelect formControlName="defaultValue" aria-required="true"
+                                        [attr.aria-label]="'Default value for rule ' + (i + 1)" [class.is-invalid]="editor.error(i, 'defaultValue', serverError)"
+                                        [tooltip]="tooltipError(i, 'defaultValue')" container="body" placement="top" triggers="mouseenter:mouseleave focusin:focusout">
+                                    <option [ngValue]="null" disabled hidden>Select a value</option>
+                                    <option value="true">true</option>
+                                    <option value="false">false</option>
+                                </select>
+                                <input *ngIf="!row.controls.defaultType.value || row.controls.defaultType.value === 'STRING' || row.controls.defaultType.value === 'NUMBER'"
+                                       cFormControl formControlName="defaultValue" aria-required="true"
+                                       [attr.placeholder]="row.controls.defaultType.value === 'STRING' || row.controls.defaultType.value === 'NUMBER' ? 'Value' : null"
+                                       [attr.inputmode]="row.controls.defaultType.value === 'NUMBER' ? 'decimal' : null"
+                                       [attr.aria-label]="'Default value for rule ' + (i + 1)" [class.is-invalid]="editor.error(i, 'defaultValue', serverError)"
+                                       [tooltip]="tooltipError(i, 'defaultValue')" container="body" placement="top" triggers="mouseenter:mouseleave focusin:focusout">
+                            </div>
                         </ng-container>
                     </td>
                     <td><button cButton color="light" size="sm" type="button" (click)="editor.remove(i)" [attr.aria-label]="'Remove rule ' + (i + 1)">Remove</button></td>
                 </tr>
-                <tr *ngIf="editor.error(i, '', serverError) as error"><td colspan="5" class="text-danger" role="alert">{{ error }}</td></tr>
             </tbody>
         </table>
     </div>
-    <div *ngIf="editor.error(-1, '', serverError) as error" class="text-danger" role="alert">{{ error }}</div>
 </fieldset>

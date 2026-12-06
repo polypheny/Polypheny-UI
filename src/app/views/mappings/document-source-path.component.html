@@ -1,6 +1,6 @@
 <div class="source-combo" [class.has-fields]="fields.length" cdkOverlayOrigin #origin="cdkOverlayOrigin">
     <input #input [class.form-select]="fields.length" [class.form-control]="!fields.length" [formControl]="control"
-           [placeholder]="fields.length ? 'Enter or select a field path' : 'Enter a field path'" [class.is-invalid]="invalid" [attr.aria-invalid]="invalid"
+           placeholder="Field path" [class.is-invalid]="invalid" [attr.aria-invalid]="invalid"
            [readOnly]="disabled" [attr.aria-label]="label" [attr.role]="fields.length ? 'combobox' : null" [attr.aria-haspopup]="fields.length ? 'tree' : null"
            [attr.aria-autocomplete]="fields.length ? 'list' : null"
            [attr.aria-expanded]="fields.length ? opened : null" [attr.aria-controls]="fields.length ? id : null" [attr.aria-activedescendant]="opened ? activeNodeId : null"
@@ -21,7 +21,7 @@
                     <tree-node-expander [node]="node" [attr.aria-label]="(node.isExpanded ? 'Collapse ' : 'Expand ') + node.data.label"></tree-node-expander>
                     <button type="button" class="select-node" [disabled]="disabled || !selectable(node.data)" (click)="select(node.data)"
                             [attr.title]="selectable(node.data) ? node.data.path.join('.') : 'This path cannot be configured in the current mode.'">
-                        <span>{{ node.data.label }}</span><small>{{ node.data.types.join(', ') }}</small>
+                        <span>{{ node.data.label }}</span><small [attr.title]="node.data.types.join(', ')">{{ node.data.types.join(', ') }}</small>
                     </button>
                 </div>
             </ng-template>

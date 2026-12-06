@@ -74,7 +74,7 @@ export class DocumentSourcePathComponent implements OnChanges, OnDestroy {
                         siblings.push(node);
                     }
                     if (depth === field.path.length) {
-                        node.types = field.types;
+                        node.types = field.types.filter(type => type !== 'NULL');
                     }
                     siblings = node.children;
                 }

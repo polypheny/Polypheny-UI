@@ -1,0 +1,16 @@
+<ng-container *ngFor="let field of fields()">
+    <div *ngIf="field.error; else value" class="field-error">
+        <span class="field-name">{{ field.name }}:</span>
+        <details class="text-danger">
+            <summary>Conversion error</summary>
+            <span class="text-break">{{ field.error }}</span>
+        </details>
+    </div>
+    <ng-template #value>
+        <details *ngIf="field.errors.length; else valid" class="nested-field" [open]="expanded()">
+            <summary><span class="field-name">{{ field.name }}:</span> {{ field.label }}</summary>
+            <app-json-error-viewer [value]="field.value" [fieldErrors]="field.errors" [expanded]="expanded()"></app-json-error-viewer>
+        </details>
+        <ng-template #valid><ngx-json-viewer [json]="field.json" [expanded]="expanded()"></ngx-json-viewer></ng-template>
+    </ng-template>
+</ng-container>

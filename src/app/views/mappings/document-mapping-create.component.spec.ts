@@ -1,6 +1,8 @@
 import {HttpClientTestingModule, HttpTestingController} from '@angular/common/http/testing';
 import {Component, signal} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
+import {By} from '@angular/platform-browser';
+import {TooltipDirective} from 'ngx-bootstrap/tooltip';
 import {provideNoopAnimations} from '@angular/platform-browser/animations';
 import {provideRouter, Router} from '@angular/router';
 import {RouterTestingHarness} from '@angular/router/testing';
@@ -23,7 +25,8 @@ class MappingsStubComponent {}
 describe('DocumentMappingCreateComponent', () => {
     const source = {adapterId: 7, adapterName: 'json_source', sourceEntityId: 30, sourceAllocationId: 60, namespaceName: 'files', physicalName: 'customers'};
     const alternateSource = {...source, sourceEntityId: 31, sourceAllocationId: 61, namespaceName: 'other'};
-    const draft = {mappingId: -1, targetModel: DataModel.DOCUMENT, namespaceId: 2, namespaceName: 'files', mappingName: 'Customers mapping',
+    const draft = {availableRules: [{type: 'DOCUMENT_COPY_FIELD', label: 'Copy'}, {type: 'DOCUMENT_CONVERT_FIELD', label: 'Convert'},
+            {type: 'DOCUMENT_UNWIND_FIELD', label: 'Unwind'}, {type: 'DOCUMENT_CONSTANT', label: 'Constant'}, {type: 'DOCUMENT_EXCLUDE_FIELD', label: 'Exclude'}], mappingId: -1, targetModel: DataModel.DOCUMENT, namespaceId: 2, namespaceName: 'files', mappingName: 'Customers mapping',
         logicalCollectionName: 'customers_mapped', revision: 'draft-1', rules: [{type: 'DOCUMENT_COPY_ENTIRE'}],
         validation: {identifierPattern: '[a-zA-Z_][a-zA-Z0-9_]*', identifierMaxLength: 100, mappingNameMaxLength: 255,
             identifierMessage: 'Use a valid identifier.', mappingNameMessage: 'Enter a mapping name up to 255 characters.'}};
@@ -151,7 +154,12 @@ describe('DocumentMappingCreateComponent', () => {
         expect(sidebar.close).toHaveBeenCalledTimes(1);
     });
 
-    afterEach(() => http.verify());
+    afterEach(() => {
+        http.verify();
+        TestBed.resetTestingModule();
+        // CoreUI appends its animated backdrops to the body, outside the test fixture.
+        document.querySelectorAll('.modal-backdrop').forEach(backdrop => backdrop.remove());
+    });
 
     it('submits selected field rules and keeps the draft when the backend rejects a rule', async () => {
         const harness = await RouterTestingHarness.create('/views/mappings/document/create');
@@ -164,27 +172,32 @@ describe('DocumentMappingCreateComponent', () => {
         component.rules.add();
         component.rules.fields.at(0).patchValue({sourcePath: 'customer.name', targetPath: 'buyer.name'});
         component.rules.add();
-        component.rules.fields.at(1).patchValue({sourcePath: 'amount', type: 'DOCUMENT_CONVERT_FIELD', targetPath: 'payment.total', targetType: 'INTEGER'});
+        component.rules.fields.at(1).patchValue({sourcePath: 'amount', type: 'DOCUMENT_CONVERT_FIELD', targetPath: 'payment.total', targetType: 'INTEGER', defaultEnabled: true, defaultType: 'NUMBER', defaultValue: '0'});
         component.rules.add();
         const constant = component.rules.fields.at(2);
-        constant.patchValue({type: 'DOCUMENT_SET_CONSTANT', targetPath: 'system'});
+        constant.patchValue({type: 'DOCUMENT_CONSTANT', targetPath: 'system', valueType: 'STRING'});
         harness.detectChanges();
         expect(constant.controls.value.touched).toBeFalse();
         expect(component.canCreate).toBeFalse();
         component.create();
         http.expectNone('/api/createDocumentMapping');
         constant.controls.value.setValue('CRM');
+        component.rules.add();
+        component.rules.fields.at(3).patchValue({type: 'DOCUMENT_COPY_FIELD', sourcePath: 'status', defaultEnabled: true, defaultType: 'STRING', defaultValue: 'unknown'});
         harness.detectChanges();
         expect(component.canCreate).toBeTrue();
         const documentRules = component.rules.value();
         component.create();
         const request = http.expectOne('/api/createDocumentMapping');
         expect(request.request.body.documentRules).toEqual(documentRules);
-        expect(request.request.body.documentRules.fields.map(field => field.type)).toEqual(['DOCUMENT_COPY_FIELD', 'DOCUMENT_CONVERT_FIELD', 'DOCUMENT_SET_CONSTANT']);
+        expect(request.request.body.documentRules.fields.map(field => field.type)).toEqual(['DOCUMENT_COPY_FIELD', 'DOCUMENT_CONVERT_FIELD', 'DOCUMENT_CONSTANT', 'DOCUMENT_COPY_FIELD']);
         request.flush({code: 'VALIDATION', message: 'Invalid target path', fieldErrors: {'rules.0.targetPath': 'Destination conflict'}},
             {status: 400, statusText: 'Bad Request'});
         harness.detectChanges();
-        expect(harness.routeNativeElement.textContent).toContain('Destination conflict');
+        const target = harness.routeDebugElement.query(By.css('[formControlName="targetPath"]'));
+        expect(target.injector.get(TooltipDirective).tooltip).toBe('Destination conflict');
+        expect(target.nativeElement.classList.contains('is-invalid')).toBeTrue();
+        expect(harness.routeNativeElement.querySelector('.invalid-feedback')).toBeNull();
         expect(component.rules.value()).toEqual(documentRules);
         expect(component.canCreate).toBeFalse();
         component.rules.fields.at(0).patchValue({targetPath: 'buyer.fullName'});
@@ -376,9 +389,36 @@ describe('DocumentMappingCreateComponent', () => {
         const editor = harness.routeDebugElement.componentInstance as DocumentMappingCreateComponent;
         expect(editor.canDeactivate()).toBeTrue();
         setCollection(harness, 'unsaved_collection');
+        editor.rules.add();
+        editor.rules.fields.at(0).patchValue({type: 'DOCUMENT_CONSTANT', targetPath: 'system', valueType: 'STRING', value: 'configured'});
+        harness.detectChanges();
 
         const cancel = harness.routeNativeElement.querySelector<HTMLButtonElement>('.editor-actions button');
-        cancel.click();
+        const value = harness.routeNativeElement.querySelector<HTMLInputElement>('input[aria-label="Constant value for rule 1"]');
+        Object.assign((harness.fixture.nativeElement as HTMLElement).style, {position: 'fixed', inset: '0', overflow: 'auto', background: 'white'});
+        cancel.scrollIntoView({block: 'center'});
+        value.focus({preventScroll: true});
+        value.value = '';
+        value.dispatchEvent(new Event('input'));
+        harness.detectChanges();
+        expect(editor.rules.form.invalid).toBeTrue();
+        expect(harness.routeNativeElement.querySelector<HTMLButtonElement>('button[type="submit"]').disabled).toBeTrue();
+        cancel.scrollIntoView({block: 'center'});
+        const bounds = cancel.getBoundingClientRect();
+        const point = {clientX: bounds.left + bounds.width / 2, clientY: bounds.top + bounds.height / 2};
+        const down = new MouseEvent('mousedown', {...point, bubbles: true, cancelable: true});
+        cancel.dispatchEvent(down);
+        expect(down.defaultPrevented).toBeFalse();
+        cancel.focus({preventScroll: true});
+        harness.detectChanges();
+        expect(document.activeElement).toBe(cancel);
+        expect(Math.abs(cancel.getBoundingClientRect().top - bounds.top)).toBeLessThan(1);
+        expect(value.classList.contains('is-invalid')).toBeTrue();
+        expect(harness.routeNativeElement.querySelector('.invalid-feedback')).toBeNull();
+        const hit = document.elementFromPoint(point.clientX, point.clientY) as HTMLElement;
+        expect(cancel.contains(hit)).toBeTrue();
+        hit?.dispatchEvent(new MouseEvent('mouseup', {...point, bubbles: true}));
+        hit?.click();
         await new Promise<void>(resolve => setTimeout(resolve, 0));
         harness.detectChanges();
         const dialog = harness.routeNativeElement.querySelector('c-modal:not([aria-hidden])');
@@ -387,6 +427,7 @@ describe('DocumentMappingCreateComponent', () => {
         await harness.fixture.whenStable();
         expect(router.url).toBe(createUrl);
         expect(editor.target.controls.logicalCollectionName.value).toBe('unsaved_collection');
+        expect(editor.rules.form.invalid).toBeTrue();
 
         cancel.click();
         await new Promise<void>(resolve => setTimeout(resolve, 0));
