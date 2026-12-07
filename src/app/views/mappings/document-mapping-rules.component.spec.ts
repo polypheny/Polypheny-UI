@@ -4,7 +4,7 @@ import {TooltipDirective} from 'ngx-bootstrap/tooltip';
 import {HttpClientTestingModule, HttpTestingController} from '@angular/common/http/testing';
 import {WebuiSettingsService} from '../../services/webui-settings.service';
 import {DocumentMappingRulesComponent} from './document-mapping-rules.component';
-import {DocumentRulesEditor, parseDocumentPath} from './document-mapping-rules';
+import {DocumentRulesEditor, formatDocumentPath, parseDocumentPath} from './document-mapping-rules';
 import {DocumentMappingDetail, DocumentFieldRule, DocumentSchemaSource} from './mapping.model';
 
 describe('DocumentMappingRulesComponent', () => {
@@ -302,6 +302,59 @@ describe('DocumentMappingRulesComponent', () => {
         editor.reset({...detail, documentRules: rules});
         expect(editor.value()).toEqual(rules);
         expect(editor.changed).toBeFalse();
+    });
+
+    it('round trips explicit array traversal and literal bracket keys', () => {
+        expect(parseDocumentPath('addresses[].city')).toEqual(['addresses', '*', 'city']);
+        expect(parseDocumentPath('groups[].addresses[].city')).toEqual(['groups', '*', 'addresses', '*', 'city']);
+        expect(parseDocumentPath('matrix[][]')).toEqual(['matrix', '*', '*']);
+        expect(formatDocumentPath(['addresses', '*', 'city'])).toBe('addresses[].city');
+        expect(formatDocumentPath(['matrix', '*', '*'])).toBe('matrix[][]');
+        expect(parseDocumentPath('["addresses[]","city"]')).toEqual(['addresses[]', 'city']);
+        expect(formatDocumentPath(['addresses[]', 'city'])).toBe('["addresses[]","city"]');
+        expect(formatDocumentPath(['literal.dot', '*', 'city'])).toBe('["literal.dot","*","city"]');
+        for (const invalid of ['[].city', 'addresses[0].city', 'addresses[city]', 'addresses[].', 'addresses.*.city']) {
+            expect(parseDocumentPath(invalid)).withContext(invalid).toBeNull();
+        }
+    });
+
+    it('saves extraction and restoration as regular rules in both modes', () => {
+        for (const mode of ['ENTIRE_DOCUMENT', 'SELECTED_FIELDS'] as const) {
+            const editor = new DocumentRulesEditor();
+            editor.reset({...detail, documentRules: {mode, fields: []}});
+            editor.add();
+            editor.fields.at(0).patchValue({sourcePath: 'addresses[].city', targetPath: 'cities'});
+            editor.add();
+            editor.fields.at(1).patchValue({sourcePath: 'addresses[].city', targetPath: 'addresses[].city'});
+            expect(editor.form.valid).toBeTrue();
+            expect(editor.value().fields.map(rule => [rule.sourcePath, rule.targetPath])).toEqual([
+                [['addresses', '*', 'city'], ['cities']], [['addresses', '*', 'city'], ['addresses', '*', 'city']]
+            ]);
+            const saved = editor.value();
+            editor.reset({...detail, documentRules: saved});
+            expect(editor.fields.at(0).controls.sourcePath.value).toBe('addresses[].city');
+            expect(editor.value()).toEqual(saved);
+            expect(editor.changed).toBeFalse();
+        }
+    });
+
+    it('validates array target dimensions and prevents traversal in Unwind', () => {
+        const {editor} = setup();
+        editor.add();
+        const row = editor.fields.at(0);
+        row.patchValue({sourcePath: 'city', targetPath: 'cities[].name'});
+        expect(editor.error(0, 'targetPath')).toContain('more arrays');
+        row.patchValue({sourcePath: 'addresses[].city', targetPath: 'cities'});
+        expect(editor.form.valid).toBeTrue();
+        row.controls.targetPath.setValue('locations[].city');
+        editor.add();
+        editor.fields.at(1).patchValue({sourcePath: 'other', targetPath: 'locations.name'});
+        expect(editor.error(1, 'targetPath')).toContain('overlap');
+        editor.fields.removeAt(1);
+        row.controls.type.setValue('DOCUMENT_UNWIND_FIELD');
+        expect(editor.error(0, 'sourcePath')).toContain('without array traversal');
+        row.patchValue({type: 'DOCUMENT_CONSTANT', sourcePath: '', targetPath: 'cities[].name', valueType: 'STRING', value: 'Bern'});
+        expect(editor.error(0, 'targetPath')).toContain('more arrays');
     });
 
     it('offers Copy, Convert and Unwind in both modes, with editable targets and explicit types for Convert', () => {

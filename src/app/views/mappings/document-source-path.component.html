@@ -20,7 +20,7 @@
                      [attr.aria-expanded]="node.hasChildren ? node.isExpanded : null">
                     <tree-node-expander [node]="node" [attr.aria-label]="(node.isExpanded ? 'Collapse ' : 'Expand ') + node.data.label"></tree-node-expander>
                     <button type="button" class="select-node" [disabled]="disabled || !selectable(node.data)" (click)="select(node.data)"
-                            [attr.title]="selectable(node.data) ? node.data.path.join('.') : 'This path cannot be configured in the current mode.'">
+                            [attr.title]="selectable(node.data) ? pathLabel(node.data) : 'This path cannot be configured in the current mode.'">
                         <span>{{ node.data.label }}</span><small [attr.title]="node.data.types.join(', ')">{{ node.data.types.join(', ') }}</small>
                     </button>
                 </div>

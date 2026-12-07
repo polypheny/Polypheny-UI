@@ -138,6 +138,31 @@ describe('DocumentSourcePathComponent', () => {
         expect(overlay.querySelectorAll('[role="treeitem"]').length).toBe(5);
     });
 
+    it('shows array element types and selects nested fields with explicit traversal', async () => {
+        const {fixture, editor, overlay, input} = setup();
+        fixture.componentRef.setInput('fields', [
+            {path: ['addresses'], types: ['ARRAY']},
+            {path: ['addresses', '*'], types: ['DOCUMENT', 'VARCHAR']},
+            {path: ['addresses', '*', 'city'], types: ['VARCHAR']},
+            {path: ['addresses', '*', 'number'], types: ['INTEGER', 'VARCHAR']}
+        ]);
+        fixture.detectChanges();
+        input.value = 'addresses[].city';
+        input.dispatchEvent(new Event('input'));
+        fixture.detectChanges();
+        await fixture.whenStable();
+        fixture.detectChanges();
+        const buttons = Array.from(overlay.querySelectorAll<HTMLButtonElement>('.select-node'));
+        expect(buttons.find(button => button.querySelector('span').textContent === '[]').querySelector('small').textContent).toBe('DOCUMENT, VARCHAR');
+        const city = buttons.find(button => button.querySelector('span').textContent === 'city');
+        expect(city.title).toBe('addresses[].city');
+        expect(city.querySelector('small').textContent).toBe('VARCHAR');
+        city.click();
+        fixture.detectChanges();
+        expect(editor.fields.at(0).controls.sourcePath.value).toBe('addresses[].city');
+        expect(editor.fields.at(0).controls.targetPath.value).toBe('addresses[].city');
+    });
+
     it('allows identity fields and their descendants while keeping invalid paths disabled', () => {
         const {fixture, editor, overlay, input} = setup();
         fixture.componentRef.setInput('fields', [{path: ['_id'], types: ['DOCUMENT']}, {path: ['_id', 'key'], types: ['VARCHAR']},

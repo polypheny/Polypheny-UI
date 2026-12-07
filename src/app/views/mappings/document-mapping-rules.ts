@@ -3,22 +3,36 @@ import {DocumentConstantValue, DocumentFieldRuleType, DocumentFieldRule, Documen
 
 export function parseDocumentPath(text: string): string[] | null {
     try {
-        const value = text.trim().startsWith('[') ? JSON.parse(text) : text.trim().split('.');
+        const trimmed = text.trim();
+        const value = trimmed.startsWith('[') ? JSON.parse(trimmed) : trimmed.split('.').flatMap(part => {
+            const match = /^([^\[\]]+)((?:\[\])*)$/.exec(part);
+            return match && match[1] !== '*' ? [match[1], ...Array(match[2].length / 2).fill('*')] : [''];
+        });
         return Array.isArray(value) && value.length > 0 && value.length <= 32
+            && value[0] !== '*'
             && value.every(segment => typeof segment === 'string' && segment.length > 0 && segment.length <= 255
-                && !segment.includes('\0') && segment !== '*' && !/^\d+$/.test(segment)) ? value : null;
+                && !segment.includes('\0') && !/^\d+$/.test(segment)) ? value : null;
     } catch {
         return null;
     }
 }
 
 export function formatDocumentPath(path: string[]): string {
-    return path.every(segment => !/[.\[\]\s]/.test(segment)) ? path.join('.') : JSON.stringify(path);
+    return path.every(segment => !/[.\[\]\s]/.test(segment))
+        ? path.reduce((result, segment) => segment === '*' ? result + '[]' : result + (result ? '.' : '') + segment, '')
+        : JSON.stringify(path);
 }
 
 function overlaps(left: string[], right: string[]): boolean {
-    return !!left?.length && !!right?.length && left.slice(0, Math.min(left.length, right.length))
-        .every((segment, i) => segment === right[i]);
+    if (!left?.length || !right?.length) {
+        return false;
+    }
+    for (let i = 0; i < Math.min(left.length, right.length); i++) {
+        if (left[i] !== right[i]) {
+            return left[i] === '*' || right[i] === '*';
+        }
+    }
+    return true;
 }
 
 type DocumentConstantType = 'STRING' | 'NUMBER' | 'BOOLEAN' | 'NULL';
@@ -232,6 +246,12 @@ export class DocumentRulesEditor {
                 if (!rule[path]?.length) {
                     errors[`${key}.${path}`] = 'Enter a valid field path';
                 }
+            }
+            if (rule.targetPath.filter(segment => segment === '*').length > rule.sourcePath.filter(segment => segment === '*').length) {
+                errors[`${key}.targetPath`] = 'A target cannot traverse more arrays than its source.';
+            }
+            if (rule.type === 'DOCUMENT_UNWIND_FIELD' && (rule.sourcePath.includes('*') || rule.targetPath.includes('*'))) {
+                errors[`${key}.sourcePath`] = 'Unwind requires a field path without array traversal.';
             }
             if (!['DOCUMENT_COPY_FIELD', 'DOCUMENT_CONVERT_FIELD', 'DOCUMENT_EXCLUDE_FIELD', 'DOCUMENT_UNWIND_FIELD', 'DOCUMENT_CONSTANT'].includes(rule.type)) {
                 errors[`${key}.type`] = 'Choose Copy, Convert, Exclude, Unwind or Constant.';

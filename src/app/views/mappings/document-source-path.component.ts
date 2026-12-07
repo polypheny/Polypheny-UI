@@ -69,7 +69,7 @@ export class DocumentSourcePathComponent implements OnChanges, OnDestroy {
                     const key = JSON.stringify(path);
                     let node = nodes.get(key);
                     if (!node) {
-                        node = {path, key, label: path[depth - 1], types: [], children: [], id: `${this.id}-${nodes.size}`};
+                        node = {path, key, label: path[depth - 1] === '*' ? '[]' : path[depth - 1], types: [], children: [], id: `${this.id}-${nodes.size}`};
                         nodes.set(key, node);
                         siblings.push(node);
                     }
@@ -144,6 +144,10 @@ export class DocumentSourcePathComponent implements OnChanges, OnDestroy {
 
     selectable(node: PathNode): boolean {
         return !!parseDocumentPath(formatDocumentPath(node.path));
+    }
+
+    pathLabel(node: PathNode): string {
+        return formatDocumentPath(node.path);
     }
 
     select(node: PathNode) {
