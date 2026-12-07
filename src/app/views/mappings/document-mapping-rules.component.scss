@@ -17,7 +17,9 @@
     margin-bottom: .75rem;
 }
 
-.mode-options label {
+.empty-document-option { margin-bottom: .75rem; }
+
+.mode-options label, .empty-document-option label {
     display: flex;
     align-items: center;
     gap: .5rem;

@@ -74,6 +74,7 @@ export class DocumentRulesEditor {
     private validationErrors: Record<string, string> = {};
     readonly form = new FormGroup({
         mode: new FormControl<DocumentMode>('ENTIRE_DOCUMENT', {nonNullable: true}),
+        includeEmptyDocuments: new FormControl(true, {nonNullable: true}),
         fields: new FormArray<ReturnType<typeof fieldForm>>([])
     }, {validators: () => {
         this.validationErrors = this.validateFields();
@@ -116,6 +117,7 @@ export class DocumentRulesEditor {
             this.fields.push(fieldForm(field), {emitEvent: false});
         }
         this.form.controls.mode.setValue(rules.mode, {emitEvent: false});
+        this.form.controls.includeEmptyDocuments.setValue(rules.includeEmptyDocuments ?? true, {emitEvent: false});
         this.form.markAsPristine();
         this.form.updateValueAndValidity({emitEvent: false});
         this.saved = JSON.stringify(this.value());
@@ -164,7 +166,7 @@ export class DocumentRulesEditor {
     }
 
     value(): DocumentRules {
-        return {mode: this.mode, fields: this.fields.getRawValue().map(row => {
+        return {mode: this.mode, ...(this.form.controls.includeEmptyDocuments.value ? {} : {includeEmptyDocuments: false}), fields: this.fields.getRawValue().map(row => {
             const exclude = row.type === 'DOCUMENT_EXCLUDE_FIELD';
             const convert = row.type === 'DOCUMENT_CONVERT_FIELD';
             const constant = row.type === 'DOCUMENT_CONSTANT';

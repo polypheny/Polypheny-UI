@@ -13,12 +13,12 @@ export class MappingSidebarService {
     private readonly router = inject(Router);
     private readonly mappings = inject(MappingService);
 
-    loadGlobal(source: PhysicalSourceSelection | null, selectedId?: number) {
+    loadGlobal(source: PhysicalSourceSelection | null, selectedId?: number, returnKind?: MappingKind) {
         const returnQuery = source ? {
             returnSourceAdapterId: source.adapterId,
             returnSourceNamespace: source.namespaceName,
             returnSourceTable: source.physicalName
-        } : null;
+        } : returnKind ? {returnKind} : null;
         return this.mappings.getMappings().pipe(
             tap(({mappings}) => this.show(source ? mappings.filter(mapping => mappingUsesSource(mapping, source)) : mappings,
                 selectedId, undefined, undefined, returnQuery)),

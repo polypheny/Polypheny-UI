@@ -364,7 +364,7 @@ describe('MappingEditorComponent', () => {
         expect(fixture.nativeElement.textContent).not.toContain('View all sources for this target');
     });
 
-    it('returns to the same physical source target list on cancel and after saving', () => {
+    it('returns to the same physical source target list only on cancel', () => {
         const navigate = spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
         route.paramMap.next(convertToParamMap({mappingId: '31'}));
         route.queryParamMap.next(convertToParamMap({returnSourceAdapterId: '7', returnSourceNamespace: 'files', returnSourceTable: 'customers.csv'}));
@@ -376,11 +376,13 @@ describe('MappingEditorComponent', () => {
         component.form.get('mappingName').setValue('Renamed');
         mappings.update.and.returnValue(of({...detail, mappingName: 'Renamed'}));
         component.save();
-        expect(navigate).toHaveBeenCalledWith(['/views/mappings/source', 7], destination);
+        expect(navigate).not.toHaveBeenCalled();
         expect(component.dirty).toBeFalse();
+        component.cancel();
+        expect(navigate).toHaveBeenCalledWith(['/views/mappings/source', 7], destination);
     });
 
-    it('creates another target and returns to the physical source target list', () => {
+    it('creates another target and opens its editor with the physical source return context', () => {
         const navigate = spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
         route.snapshot.data = {create: true};
         mappings.getDraft.and.returnValue(of({...detail, mappingId: -1, mappingName: 'Another import', logicalTableName: 'customers_archive'}));
@@ -394,7 +396,37 @@ describe('MappingEditorComponent', () => {
         component.save();
         expect(mappings.create.calls.mostRecent().args[0].sourceAllocationId).toBe(60);
         expect(mappings.create.calls.mostRecent().args[0].targetEntityId).toBe(50);
-        expect(navigate).toHaveBeenCalledWith(['/views/mappings/source', 7], {queryParams: {sourceNamespace: 'files', sourceTable: 'customers.csv'}});
+        expect(navigate).toHaveBeenCalledOnceWith(['/views/mappings', 33, 'edit'], {replaceUrl: true,
+            queryParams: {returnSourceAdapterId: 7, returnSourceNamespace: 'files', returnSourceTable: 'customers.csv'}});
+        expect(component.isCreate).toBeFalse();
+        navigate.calls.reset();
+        component.form.get('mappingName').setValue('Another edit');
+        mappings.update.and.returnValue(of({...component.detail, mappingName: 'Another edit', revision: 'updated'}));
+        component.save();
+        expect(mappings.create).toHaveBeenCalledTimes(1);
+        expect(mappings.update.calls.mostRecent().args[0].mappingId).toBe(33);
+        expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it('preserves the kind list through creation, subsequent saves and Cancel', () => {
+        const navigate = spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
+        route.snapshot.data = {create: true};
+        mappings.getDraft.and.returnValue(of({...detail, mappingId: -1, mappingName: 'New mapping'}));
+        route.paramMap.next(convertToParamMap({}));
+        route.queryParamMap.next(convertToParamMap({adapterId: '7', targetEntityId: '50', returnKind: 'PHYSICAL_TO_LOGICAL'}));
+        fixture.detectChanges();
+        const list = ['/views/mappings/kind', 'PHYSICAL_TO_LOGICAL'];
+        expect(component.backLink).toEqual(list);
+        mappings.create.and.returnValue(of({...detail, mappingId: 33, mappingName: 'Created', revision: 'created'}));
+        component.save();
+        expect(navigate).toHaveBeenCalledOnceWith(['/views/mappings', 33, 'edit'], {queryParams: {returnKind: 'PHYSICAL_TO_LOGICAL'}, replaceUrl: true});
+        navigate.calls.reset();
+        component.form.get('mappingName').setValue('Edited');
+        mappings.update.and.returnValue(of({...detail, mappingId: 33, mappingName: 'Edited', revision: 'edited'}));
+        component.save();
+        expect(navigate).not.toHaveBeenCalled();
+        component.cancel();
+        expect(navigate).toHaveBeenCalledOnceWith(list);
     });
 
     it('keeps the adapter sidebar and breadcrumbs when creating and returns to its list on cancel', () => {
@@ -437,7 +469,7 @@ describe('MappingEditorComponent', () => {
         mappings.create.and.returnValue(of({...detail, mappingId: 32, mappingName: 'New mapping'}));
         component.save();
 
-        expect(navigate).toHaveBeenCalledOnceWith(['/views/adapters', 7, 'mappings', 32], {replaceUrl: true});
+        expect(navigate).toHaveBeenCalledOnceWith(['/views/adapters', 7, 'mappings', 32], {queryParams: null, replaceUrl: true});
     });
 
     it('rejects an incomplete source return destination', () => {
@@ -450,7 +482,7 @@ describe('MappingEditorComponent', () => {
     });
 
     it('locks the existing target and validates source compatibility before saving', () => {
-        spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
+        const navigate = spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
         route.snapshot.data = {create: true};
         mappings.getDraft.and.returnValue(of({...detail, mappingId: -1, mappingName: 'New incoming mapping', fixedTargetEntityId: 50, targetColumns: detail.columns}));
         route.paramMap.next(convertToParamMap({}));
@@ -474,6 +506,7 @@ describe('MappingEditorComponent', () => {
         component.save();
         expect(mappings.create.calls.mostRecent().args[0].existingTargetEntityId).toBe(50);
         expect(mappings.create.calls.mostRecent().args[0].targetEntityId).toBe(51);
+        expect(navigate).toHaveBeenCalledOnceWith(['/views/mappings', 32, 'edit'], {queryParams: {returnTargetEntityId: 50}, replaceUrl: true});
     });
 
     it('shows Cancel and Save and returns to the adapter mapping list on cancel', () => {
@@ -489,7 +522,7 @@ describe('MappingEditorComponent', () => {
         expect(buttons[0].disabled).toBeTrue();
     });
 
-    it('returns to the table Mappings tab on cancel and after saving', () => {
+    it('returns to the table Mappings tab only on cancel', () => {
         catalog.entities.set(new Map([[50, {id: 50, namespaceId: 1, name: 'customers'}]]));
         const navigate = spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
         route.queryParamMap.next(convertToParamMap({returnTargetEntityId: '50'}));
@@ -500,9 +533,44 @@ describe('MappingEditorComponent', () => {
         component.form.get('mappingName').setValue('Renamed');
         mappings.update.and.returnValue(of({...detail, mappingName: 'Renamed'}));
         component.save();
-        expect(navigate).toHaveBeenCalledWith(['/views/schema-editing', 'public.customers', 'mappings']);
+        expect(navigate).not.toHaveBeenCalled();
         expect(component.dirty).toBeFalse();
+        component.cancel();
+        expect(navigate).toHaveBeenCalledWith(['/views/schema-editing', 'public.customers', 'mappings']);
     });
+
+    for (const context of [
+        {name: 'adapter', params: {adapterId: '7', mappingId: '31'}, query: {}},
+        {name: 'global', params: {mappingId: '31'}, query: {}},
+        {name: 'kind list', params: {mappingId: '31'}, query: {returnKind: 'PHYSICAL_TO_LOGICAL'}},
+        {name: 'source', params: {mappingId: '31'}, query: {returnSourceAdapterId: '7', returnSourceNamespace: 'files', returnSourceTable: 'customers.csv'}},
+        {name: 'target', params: {mappingId: '31'}, query: {returnTargetEntityId: '50'}}
+    ]) {
+        it('keeps the ' + context.name + ' editor open for consecutive saves using the latest revision', () => {
+            const navigate = spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
+            route.paramMap.next(convertToParamMap(context.params));
+            route.queryParamMap.next(convertToParamMap(context.query));
+            fixture.detectChanges();
+            for (const [index, revision] of ['first', 'second'].entries()) {
+                component.form.get('mappingName').setValue('Renamed ' + revision);
+                expect(component.canSave).toBeTrue();
+                mappings.update.and.returnValue(of({...detail, mappingName: 'Renamed ' + revision, revision}));
+                component.save();
+                expect(mappings.update.calls.mostRecent().args[0].expectedRevision).toBe(index === 0 ? 'original' : 'first');
+                expect(component.detail.revision).toBe(revision);
+                expect(component.dirty).toBeFalse();
+                expect(component.canDeactivate()).toBeTrue();
+                expect(component.canSave).toBeFalse();
+                expect(navigate).not.toHaveBeenCalled();
+            }
+            expect(catalog.getSnapshot).toHaveBeenCalledTimes(2);
+            if (context.name === 'kind list') {
+                expect(component.backLink).toEqual(['/views/mappings/kind', 'PHYSICAL_TO_LOGICAL']);
+                component.cancel();
+                expect(navigate).toHaveBeenCalledOnceWith(component.backLink);
+            }
+        });
+    }
 
     it('keeps a shared target schema fixed while allowing the mapping to be renamed', () => {
         mappings.getDetail.and.returnValue(of({...detail, fixedTargetEntityId: 50, targetColumns: detail.columns}));
@@ -553,7 +621,7 @@ describe('MappingEditorComponent', () => {
         expect(request.expectedRevision).toBe('draft');
         expect('mappingId' in request).toBeFalse();
         expect(mappings.update).not.toHaveBeenCalled();
-        expect(navigate).toHaveBeenCalledWith(['/views/mappings', 32, 'edit'], {replaceUrl: true});
+        expect(navigate).toHaveBeenCalledWith(['/views/mappings', 32, 'edit'], {queryParams: null, replaceUrl: true});
     });
 
     it('sorts sidebar mappings by name and preserves the explicitly selected mapping', () => {

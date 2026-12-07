@@ -51,6 +51,7 @@ describe('DocumentMappingCreateComponent', () => {
                 provideNoopAnimations(),
                 provideRouter([
                     {path: 'views/mappings', component: MappingsStubComponent},
+                    {path: 'views/mappings/kind/:kind', component: MappingsStubComponent},
                     {path: 'views/schema-editing/:id/mappings', component: MappingsStubComponent},
                     {path: 'views/mappings/document/create', component: DocumentMappingCreateComponent,
                         canDeactivate: [MappingUnsavedChangesGuard], runGuardsAndResolvers: 'paramsOrQueryParamsChange'},
@@ -169,6 +170,7 @@ describe('DocumentMappingCreateComponent', () => {
         harness.detectChanges();
         const component = harness.routeDebugElement.componentInstance as DocumentMappingCreateComponent;
         component.rules.form.controls.mode.setValue('SELECTED_FIELDS');
+        component.rules.form.controls.includeEmptyDocuments.setValue(false);
         component.rules.add();
         component.rules.fields.at(0).patchValue({sourcePath: 'customer.name', targetPath: 'buyer.name'});
         component.rules.add();
@@ -190,6 +192,7 @@ describe('DocumentMappingCreateComponent', () => {
         component.create();
         const request = http.expectOne('/api/createDocumentMapping');
         expect(request.request.body.documentRules).toEqual(documentRules);
+        expect(request.request.body.documentRules.includeEmptyDocuments).toBeFalse();
         expect(request.request.body.documentRules.fields.map(field => field.type)).toEqual(['DOCUMENT_COPY_FIELD', 'DOCUMENT_CONVERT_FIELD', 'DOCUMENT_CONSTANT', 'DOCUMENT_COPY_FIELD']);
         request.flush({code: 'VALIDATION', message: 'Invalid target path', fieldErrors: {'rules.0.targetPath': 'Destination conflict'}},
             {status: 400, statusText: 'Bad Request'});
@@ -298,6 +301,30 @@ describe('DocumentMappingCreateComponent', () => {
         expect(harness.routeNativeElement.textContent).toContain('Unconfigured source fields pass through.');
     });
 
+    it('preserves the kind list through creation and returns there on Cancel', async () => {
+        const harness = await RouterTestingHarness.create('/views/mappings/document/create?returnKind=PHYSICAL_TO_LOGICAL');
+        http.expectOne('/api/getMappings').flush({mappings: [existingMapping]});
+        http.expectOne('/api/getDocumentMappingSources').flush({sources: [source]});
+        http.expectOne('/api/getDocumentMappingDraft').flush(draft);
+        harness.detectChanges();
+        const create = harness.routeDebugElement.componentInstance as DocumentMappingCreateComponent;
+        expect(create.backLink).toEqual(['/views/mappings/kind', 'PHYSICAL_TO_LOGICAL']);
+        submit(harness);
+        const created = {...draft, mappingId: 53, adapterId: 7, kind: 'PHYSICAL_TO_LOGICAL', revision: 'created'};
+        http.expectOne('/api/createDocumentMapping').flush(created);
+        await harness.fixture.whenStable();
+        expect(TestBed.inject(Router).url).toBe('/views/mappings/document/53?returnKind=PHYSICAL_TO_LOGICAL');
+        harness.detectChanges();
+        http.expectOne('/api/getMapping').flush(created);
+        http.expectOne('/api/getMappings').flush({mappings: [created]});
+        harness.detectChanges();
+        const editor = harness.routeDebugElement.componentInstance as DocumentMappingDetailComponent;
+        expect(editor.backLink).toEqual(create.backLink);
+        editor.cancel();
+        await harness.fixture.whenStable();
+        expect(TestBed.inject(Router).url).toBe('/views/mappings/kind/PHYSICAL_TO_LOGICAL');
+    });
+
     it('uses the exact source from a source-filtered link and preserves target settings when reloading a stale draft', async () => {
         const harness = await RouterTestingHarness.create('/views/mappings/document/create?returnSourceAdapterId=7&returnSourceNamespace=files&returnSourceTable=customers');
         http.expectOne('/api/getMappings').flush({mappings: [existingMapping, {...existingMapping, mappingId: 41, mappingName: 'Other customers',
@@ -348,7 +375,7 @@ describe('DocumentMappingCreateComponent', () => {
         expect(view.querySelector('#document-existing-target-info')).toBeNull();
     });
 
-    it('creates a mapping for the fixed collection and returns to its Schema tab', async () => {
+    it('creates a mapping for the fixed collection and opens its editor with the target return context', async () => {
         const harness = await RouterTestingHarness.create(
             '/views/mappings/document/create?existingTargetEntityId=31&sourceEntityId=30&sourceAllocationId=60');
         http.expectOne('/api/getMappings').flush({mappings: [existingMapping]});
@@ -373,7 +400,18 @@ describe('DocumentMappingCreateComponent', () => {
         expect(createRequest.request.body).toEqual(jasmine.objectContaining({
             existingTargetEntityId: 31, targetNamespaceId: 3, logicalCollectionName: 'orders'
         }));
-        createRequest.flush({...fixedDraft, mappingId: 53, adapterId: 7});
+        const created = {...fixedDraft, mappingId: 53, adapterId: 7, revision: 'created'};
+        createRequest.flush(created);
+        await harness.fixture.whenStable();
+        expect(TestBed.inject(Router).url).toBe('/views/mappings/document/53?returnTargetEntityId=31');
+        harness.detectChanges();
+        http.expectOne('/api/getMapping').flush(created);
+        http.expectOne('/api/getMappings').flush({mappings: [existingMapping]});
+        harness.detectChanges();
+        const component = harness.routeDebugElement.componentInstance as DocumentMappingDetailComponent;
+        expect(component.detail.revision).toBe('created');
+        expect(component.canDeactivate()).toBeTrue();
+        component.cancel();
         await harness.fixture.whenStable();
         expect(TestBed.inject(Router).url).toBe('/views/schema-editing/reports.orders/mappings');
     });

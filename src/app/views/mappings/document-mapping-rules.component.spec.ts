@@ -30,6 +30,37 @@ describe('DocumentMappingRulesComponent', () => {
             .map(element => element.injector.get(TooltipDirective).tooltip).filter(Boolean).join(' ');
     }
 
+    it('defaults to including empty documents and restores saved output options without changing field rules', () => {
+        const {editor, fixture, view} = setup();
+        expect(view.querySelector('legend').textContent).toBe('Output options');
+        for (const mode of ['ENTIRE_DOCUMENT', 'SELECTED_FIELDS'] as const) {
+            editor.reset({...detail, documentRules: {mode, fields: [{type: 'DOCUMENT_CONSTANT', sourcePath: [], targetPath: ['system'], value: 'CRM'}]}});
+            fixture.detectChanges();
+            const checkbox = () => view.querySelector<HTMLInputElement>('[formControlName="includeEmptyDocuments"]');
+            expect(checkbox().checked).toBeTrue();
+            expect(editor.changed).toBeFalse();
+            const fields = editor.value().fields;
+            checkbox().click();
+            fixture.detectChanges();
+            expect(editor.value().includeEmptyDocuments).toBeFalse();
+            expect(editor.value().fields).toEqual(fields);
+            expect(editor.changed).toBeTrue();
+            expect(editor.form.valid).toBeTrue();
+            const saved = editor.value();
+            editor.reset({...detail, documentRules: saved});
+            fixture.detectChanges();
+            expect(checkbox().checked).toBeFalse();
+            expect(editor.changed).toBeFalse();
+            checkbox().click();
+            fixture.detectChanges();
+            expect(editor.changed).toBeTrue();
+            editor.reset({...detail, documentRules: saved});
+            fixture.detectChanges();
+            expect(checkbox().checked).toBeFalse();
+            expect(editor.value()).toEqual(saved);
+        }
+    });
+
     it('uses backend rule labels and order while keeping Exclude restricted to entire documents', () => {
         const {editor, fixture, view} = setup();
         const availableRules = detail.availableRules.map(rule => ({...rule, label: 'Server ' + rule.label}));

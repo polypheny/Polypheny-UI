@@ -14,7 +14,7 @@ import {CatalogService} from '../../services/catalog.service';
 import {MappingService} from '../../services/mapping.service';
 import {clearDocumentFieldErrors, DocumentMappingField, DocumentMappingValidation} from './document-mapping-validation';
 import {MappingDiscardDialogComponent} from './mapping-discard-dialog.component';
-import {DocumentMappingDetail, DocumentMappingSource, mappingDetailLink, MappingError, mappingKindLabel, readPhysicalSource} from './mapping.model';
+import {DocumentMappingDetail, DocumentMappingSource, mappingDetailLink, MappingError, mappingKindLabel, readPhysicalSource, MAPPING_KINDS} from './mapping.model';
 import {MappingSidebarService} from './mapping-sidebar.service';
 import {MappingCanDeactivate} from './mapping-unsaved-changes.guard';
 import {DocumentMappingRulesComponent} from './document-mapping-rules.component';
@@ -164,11 +164,13 @@ export class DocumentMappingCreateComponent implements OnInit, MappingCanDeactiv
                 } else {
                     this.target.controls.logicalCollectionName.disable({emitEvent: false});
                 }
+                const returnKind = MAPPING_KINDS.find(kind => kind === query.get('returnKind'));
                 const targetCollection = this.catalog.entities().get(this.existingTargetEntityId);
                 const targetNamespace = targetCollection && this.catalog.namespaces().get(targetCollection.namespaceId);
                 this.backLink = this.adapterContextId != null ? ['/views/adapters', this.adapterContextId, 'mappings', 'list']
                     : this.existingTargetEntityId != null ? this.targetMappingsLink(targetNamespace?.name, targetCollection?.name)
-                        : physicalSource ? ['/views/mappings/source', physicalSource.adapterId] : ['/views/mappings'];
+                        : physicalSource ? ['/views/mappings/source', physicalSource.adapterId]
+                            : returnKind ? ['/views/mappings/kind', returnKind] : ['/views/mappings'];
                 this.backQuery = this.adapterContextId != null || this.existingTargetEntityId != null ? null
                     : physicalSource ? {sourceNamespace: physicalSource.namespaceName, sourceTable: physicalSource.physicalName}
                     : query.has('adapterId') ? {adapterId} : null;
@@ -179,7 +181,7 @@ export class DocumentMappingCreateComponent implements OnInit, MappingCanDeactiv
                 }
                 this.returnQuery = this.existingTargetEntityId != null ? {returnTargetEntityId: this.existingTargetEntityId}
                     : physicalSource ? {returnSourceAdapterId: physicalSource.adapterId,
-                    returnSourceNamespace: physicalSource.namespaceName, returnSourceTable: physicalSource.physicalName} : null;
+                    returnSourceNamespace: physicalSource.namespaceName, returnSourceTable: physicalSource.physicalName} : returnKind ? {returnKind} : null;
                 const sourceEntityId = query.get('sourceEntityId');
                 const sourceAllocationId = query.get('sourceAllocationId');
                 const sourcesRequest = this.mappings.getDocumentSources(adapterId, this.existingTargetEntityId).pipe(
@@ -207,7 +209,7 @@ export class DocumentMappingCreateComponent implements OnInit, MappingCanDeactiv
                     switchMap(() => {
                         this.target.controls.targetNamespaceId.updateValueAndValidity({emitEvent: false});
                         this.target.controls.logicalCollectionName.updateValueAndValidity({emitEvent: false});
-                        const globalList = this.adapterContextId == null ? this.sidebar.loadGlobal(physicalSource) : undefined;
+                        const globalList = this.adapterContextId == null ? this.sidebar.loadGlobal(physicalSource, undefined, returnKind) : undefined;
                         const summaries = this.validation.loadSummaries(
                             () => this.target.controls.mappingName.updateValueAndValidity({emitEvent: false}), globalList);
                         return this.adapterContextId == null ? summaries : merge(summaries,
@@ -353,11 +355,7 @@ export class DocumentMappingCreateComponent implements OnInit, MappingCanDeactiv
                 this.created = created;
                 this.saving = false;
                 this.toast.success('Document mapping created.');
-                if (this.existingTargetEntityId != null) {
-                    this.router.navigate(this.targetMappingsLink(created.namespaceName, created.logicalCollectionName), {replaceUrl: true});
-                } else {
-                    this.router.navigate(this.createdLink, {queryParams: this.returnQuery, replaceUrl: true});
-                }
+                this.router.navigate(this.createdLink, {queryParams: this.returnQuery, replaceUrl: true});
             },
             error: error => {
                 this.saving = false;

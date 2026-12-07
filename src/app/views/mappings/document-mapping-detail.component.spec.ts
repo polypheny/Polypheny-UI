@@ -45,6 +45,7 @@ describe('DocumentMappingDetailComponent', () => {
                 provideNoopAnimations(),
                 provideRouter([
                     {path: 'views/mappings/source/:sourceAdapterId', component: MappingListStubComponent},
+                    {path: 'views/mappings/kind/:kind', component: MappingListStubComponent},
                     {path: 'views/schema-editing/:id/mappings', component: MappingListStubComponent},
                     {path: 'views/mappings/document/:mappingId', component: DocumentMappingDetailComponent,
                         canDeactivate: [MappingUnsavedChangesGuard], runGuardsAndResolvers: 'paramsOrQueryParamsChange'},
@@ -207,6 +208,29 @@ describe('DocumentMappingDetailComponent', () => {
             sampledDocuments: 10, truncated: false});
         harness.detectChanges();
         expect(rules.schema.fields.length).toBe(2);
+    });
+
+    it('saves output options without a name change and restores the saved checkbox state', async () => {
+        const harness = await RouterTestingHarness.create('/views/mappings/document/31');
+        http.expectOne('/api/getMapping').flush(detail);
+        flushMappingList();
+        harness.detectChanges();
+        const component = harness.routeDebugElement.componentInstance as DocumentMappingDetailComponent;
+        const checkbox = () => harness.routeNativeElement.querySelector<HTMLInputElement>('[formControlName="includeEmptyDocuments"]');
+        expect(checkbox().checked).toBeTrue();
+        checkbox().click();
+        harness.detectChanges();
+        expect(component.canSaveNames).toBeTrue();
+        component.saveNames();
+        const request = http.expectOne('/api/updateDocumentMapping');
+        expect(request.request.body.documentRules.includeEmptyDocuments).toBeFalse();
+        const saved = {...detail, revision: 'output-options-saved', documentRules: request.request.body.documentRules};
+        request.flush(saved);
+        flushMappingList([saved]);
+        harness.detectChanges();
+        expect(checkbox().checked).toBeFalse();
+        expect(component.rules.changed).toBeFalse();
+        expect(component.canSaveNames).toBeFalse();
     });
 
     it('saves manual field rules without requiring a name change and restores the saved rules', async () => {
@@ -480,7 +504,7 @@ describe('DocumentMappingDetailComponent', () => {
         expect(TestBed.inject(Router).url).toBe('/views/schema-editing/reports.archive/mappings');
     });
 
-    it('returns to the collection Mappings tab after Cancel or a successful namespace move', async () => {
+    it('stays open after a namespace move and returns to the moved collection only on Cancel', async () => {
         const editorUrl = '/views/mappings/document/31?returnTargetEntityId=70';
         const harness = await RouterTestingHarness.create(editorUrl);
         const router = TestBed.inject(Router);
@@ -507,8 +531,72 @@ describe('DocumentMappingDetailComponent', () => {
         await harness.fixture.whenStable();
 
         expect(getSnapshot).toHaveBeenCalledTimes(1);
-        expect(router.url).toBe('/views/schema-editing/analytics.archive/mappings');
+        expect(router.url).toBe(editorUrl);
+        const component = harness.routeDebugElement.componentInstance as DocumentMappingDetailComponent;
+        expect(component.detail.revision).toBe('updated');
+        changeName(harness, 'document-mapping-collection-name', 'archive_final');
+        component.saveNames();
+        const secondSave = http.expectOne('/api/updateDocumentMapping');
+        expect(secondSave.request.body.expectedRevision).toBe('updated');
+        const updated = {...saved, logicalCollectionName: 'archive_final', revision: 'updated-again'};
+        secondSave.flush(updated);
+        flushMappingList([updated]);
+        harness.detectChanges();
+        expect(router.url).toBe(editorUrl);
+        expect(component.canDeactivate()).toBeTrue();
+        component.cancel();
+        await harness.fixture.whenStable();
+        expect(router.url).toBe('/views/schema-editing/analytics.archive_final/mappings');
     });
+
+    for (const context of [
+        {name: 'global', url: '/views/mappings/document/31', adapter: false},
+        {name: 'kind list', url: '/views/mappings/document/31?returnKind=PHYSICAL_TO_LOGICAL', adapter: false},
+        {name: 'source', url: '/views/mappings/document/31?returnSourceAdapterId=7&returnSourceNamespace=files&returnSourceTable=customers.json', adapter: false},
+        {name: 'adapter', url: '/views/adapters/7/mappings/document/31', adapter: true}
+    ]) {
+        it('keeps the ' + context.name + ' editor open for consecutive saves using the latest revision', async () => {
+            const harness = await RouterTestingHarness.create(context.url);
+            http.expectOne(context.adapter ? '/api/getAdapterMapping' : '/api/getMapping').flush(detail);
+            flushMappingList();
+            if (context.adapter) {
+                http.expectOne('/api/getAdapterMappings').flush({adapters: [{adapterId: 7, adapterName: 'json_source', mappings: [detail]}]});
+            }
+            harness.detectChanges();
+            const component = harness.routeDebugElement.componentInstance as DocumentMappingDetailComponent;
+            for (const [index, revision] of ['first', 'second'].entries()) {
+                changeName(harness, 'document-mapping-collection-name', 'archive_' + revision);
+                expect(component.canSaveNames).toBeTrue();
+                component.saveNames();
+                const request = http.expectOne('/api/updateDocumentMapping');
+                expect(request.request.body.expectedRevision).toBe(index === 0 ? 'original' : 'first');
+                const saved = {...detail, logicalCollectionName: 'archive_' + revision, revision};
+                request.flush(saved);
+                flushMappingList([saved]);
+                if (context.adapter) {
+                    http.expectOne('/api/getAdapterMappings').flush({adapters: [{adapterId: 7, adapterName: 'json_source', mappings: [saved]}]});
+                }
+                await harness.fixture.whenStable();
+                harness.detectChanges();
+                expect(TestBed.inject(Router).url).toBe(context.url);
+                expect(harness.routeDebugElement.componentInstance).toBe(component);
+                expect(component.canDeactivate()).toBeTrue();
+                expect(component.canSaveNames).toBeFalse();
+                expect(component.detail.revision).toBe(revision);
+            }
+            expect(getSnapshot).toHaveBeenCalledTimes(2);
+            if (context.name === 'kind list') {
+                const navigate = spyOn(TestBed.inject(Router), 'navigate').and.callThrough();
+                sidebar.setNodes.calls.mostRecent().args[0][0].children[0].action(null, null, null);
+                expect(navigate).toHaveBeenCalledWith(['/views/mappings', 'document', 31], {queryParams: {returnKind: 'PHYSICAL_TO_LOGICAL'}});
+                await harness.fixture.whenStable();
+                expect(component.backLink).toEqual(['/views/mappings/kind', 'PHYSICAL_TO_LOGICAL']);
+                component.cancel();
+                await harness.fixture.whenStable();
+                expect(TestBed.inject(Router).url).toBe('/views/mappings/kind/PHYSICAL_TO_LOGICAL');
+            }
+        });
+    }
 
     it('hides renaming for read-only document mappings', async () => {
         const harness = await RouterTestingHarness.create('/views/mappings/document/31');

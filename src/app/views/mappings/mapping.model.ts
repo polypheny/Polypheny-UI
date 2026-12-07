@@ -158,6 +158,7 @@ export interface DocumentFieldRule {
 
 export interface DocumentRules {
     mode: DocumentMode;
+    includeEmptyDocuments?: boolean;
     fields: DocumentFieldRule[];
 }
 

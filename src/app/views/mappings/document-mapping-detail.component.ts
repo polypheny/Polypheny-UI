@@ -13,7 +13,7 @@ import {DataModel} from '../../models/ui-request.model';
 import {CatalogService} from '../../services/catalog.service';
 import {MappingService} from '../../services/mapping.service';
 import {MappingDiscardDialogComponent} from './mapping-discard-dialog.component';
-import {DocumentMappingDetail, isDocumentMappingDetail, MappingError, mappingKindLabel, readPhysicalSource} from './mapping.model';
+import {DocumentMappingDetail, isDocumentMappingDetail, MappingError, mappingKindLabel, readPhysicalSource, MAPPING_KINDS, MappingKind} from './mapping.model';
 import {clearDocumentFieldErrors, DocumentMappingField, DocumentMappingValidation} from './document-mapping-validation';
 import {MappingSidebarService} from './mapping-sidebar.service';
 import {MappingCanDeactivate} from './mapping-unsaved-changes.guard';
@@ -43,6 +43,7 @@ export class DocumentMappingDetailComponent implements OnInit, MappingCanDeactiv
     readonly rules = new DocumentRulesEditor();
     private adapterContextId: number | null = null;
     private returnTargetEntityId: number | null = null;
+    private returnKind: MappingKind;
     private mappingListLink: (string | number)[] = ['/views/mappings'];
     private nameBeforeRename: string;
     @ViewChild(MappingDiscardDialogComponent, {static: true}) private discardDialog: MappingDiscardDialogComponent;
@@ -90,13 +91,15 @@ export class DocumentMappingDetailComponent implements OnInit, MappingCanDeactiv
                 const mappingId = this.parseId(params.get('mappingId'));
                 const adapterId = this.parseId(params.get('adapterId'));
                 this.adapterContextId = adapterId;
+                this.returnKind = adapterId == null ? MAPPING_KINDS.find(kind => kind === query.get('returnKind')) : undefined;
                 this.returnTargetEntityId = adapterId == null ? this.parseId(query.get('returnTargetEntityId')) : null;
                 if (adapterId == null) {
                     this.sidebar.show([]);
                 }
                 const source = readPhysicalSource(query.get('returnSourceAdapterId'), query.get('returnSourceNamespace'), query.get('returnSourceTable'));
                 this.mappingListLink = adapterId != null ? ['/views/adapters', adapterId, 'mappings', 'list']
-                    : source ? ['/views/mappings/source', source.adapterId] : ['/views/mappings'];
+                    : source ? ['/views/mappings/source', source.adapterId]
+                        : this.returnKind ? ['/views/mappings/kind', this.returnKind] : ['/views/mappings'];
                 this.backQuery = adapterId == null && this.returnTargetEntityId == null && source
                     ? {sourceNamespace: source.namespaceName, sourceTable: source.physicalName} : null;
                 this.setBreadcrumbs();
@@ -115,7 +118,7 @@ export class DocumentMappingDetailComponent implements OnInit, MappingCanDeactiv
                         this.names.controls.logicalCollectionName.updateValueAndValidity({emitEvent: false});
                         const summaries = this.validation.loadSummaries(
                             () => this.names.controls.mappingName.updateValueAndValidity({emitEvent: false}),
-                            adapterId == null ? this.sidebar.loadGlobal(source, mappingId) : undefined
+                            adapterId == null ? this.sidebar.loadGlobal(source, mappingId, this.returnKind) : undefined
                         );
                         return adapterId == null ? summaries : merge(summaries, this.sidebar.loadAdapter(adapterId, this.adapterName, mappingId));
                     })
@@ -231,11 +234,6 @@ export class DocumentMappingDetailComponent implements OnInit, MappingCanDeactiv
                 this.reloadSidebar.next();
                 this.toast.success('Document mapping updated.');
                 this.catalog.getSnapshot().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-                    next: () => {
-                        if (this.detail === saved && this.returnTargetEntityId === saved.targetEntityId) {
-                            this.cancel();
-                        }
-                    },
                     error: () => this.toast.warn('Mapping saved. The catalog could not be refreshed.')
                 });
             },

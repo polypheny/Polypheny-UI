@@ -1,5 +1,5 @@
 <fieldset [disabled]="disabled" [formGroup]="editor.form" class="document-rules">
-    <legend class="mapping-section-title">Fields to expose</legend>
+    <legend class="mapping-section-title">Output options</legend>
     <div class="mode-options">
         <label><input cFormCheckInput type="radio" formControlName="mode" value="ENTIRE_DOCUMENT"> Entire document</label>
         <label><input cFormCheckInput type="radio" formControlName="mode" value="SELECTED_FIELDS"> Selected fields only</label>
@@ -10,6 +10,9 @@
     <p class="text-body-secondary" *ngIf="editor.mode === 'SELECTED_FIELDS'">
         Only selected fields will be included.
     </p>
+    <div class="empty-document-option">
+        <label><input cFormCheckInput type="checkbox" formControlName="includeEmptyDocuments"> Include empty documents</label>
+    </div>
     <div class="schema-discovery">
         <h3 class="mapping-section-title">Schema discovery</h3>
         <div class="schema-discovery-controls">

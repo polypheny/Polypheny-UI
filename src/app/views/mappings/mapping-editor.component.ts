@@ -11,7 +11,7 @@ import {ToasterService} from '../../components/toast-exposer/toaster.service';
 import {BreadcrumbService} from '../../components/breadcrumb/breadcrumb.service';
 import {BreadcrumbItem} from '../../components/breadcrumb/breadcrumb-item';
 import {MappingSidebarService} from './mapping-sidebar.service';
-import {isDocumentMappingDetail, MappingColumn, MappingColumnCheck, MappingConversionRequest, MappingDetail, MappingDraft, MappingError, MappingSummary, MappingUpdate, mappingDetailLink, mappingKindLabel, PhysicalSourceSelection, readPhysicalSource, mappingUsesSource} from './mapping.model';
+import {isDocumentMappingDetail, MappingColumn, MappingColumnCheck, MappingConversionRequest, MappingDetail, MappingDraft, MappingError, MappingSummary, MappingUpdate, mappingDetailLink, mappingKindLabel, PhysicalSourceSelection, readPhysicalSource, mappingUsesSource, MAPPING_KINDS, MappingKind} from './mapping.model';
 
 const COPY_RULE = 'REL_COPY_COLUMN';
 const CONVERT_RULE = 'REL_CONVERT_COLUMN';
@@ -52,6 +52,7 @@ export class MappingEditorComponent implements OnInit, OnDestroy {
 
     returnTargetEntityId: number;
     private returnSource: PhysicalSourceSelection;
+    private returnKind: MappingKind;
     private draftSourceEntityId: number;
     private draftSourceAllocationId: number;
     private existingTargetEntityId: number;
@@ -120,6 +121,7 @@ export class MappingEditorComponent implements OnInit, OnDestroy {
                 this.adapterContext = params.has('adapterId');
                 this.isCreate = !!this.route.snapshot?.data?.create;
                 this.readOnly = !!this.route.snapshot?.data?.readOnly;
+                this.returnKind = MAPPING_KINDS.find(kind => kind === query.get('returnKind'));
                 this.returnTargetEntityId = query.has('returnTargetEntityId') ? this.parseId(query.get('returnTargetEntityId')) : null;
                 const sourceReturnKeys = ['returnSourceAdapterId', 'returnSourceNamespace', 'returnSourceTable'];
                 this.returnSource = sourceReturnKeys.some(key => query.has(key))
@@ -245,7 +247,7 @@ export class MappingEditorComponent implements OnInit, OnDestroy {
             returnSourceAdapterId: this.returnSource.adapterId,
             returnSourceNamespace: this.returnSource.namespaceName,
             returnSourceTable: this.returnSource.physicalName
-        } : null;
+        } : this.returnKind ? {returnKind: this.returnKind} : null;
     }
 
     get targetNamespaces(): NamespaceModel[] {
@@ -827,27 +829,16 @@ export class MappingEditorComponent implements OnInit, OnDestroy {
 
     private saved(detail: MappingDetail) {
         const created = this.isCreate;
+        this.isCreate = false;
         this.saving = false;
         this.acceptDetail(detail);
         this.toast.success(created ? 'Mapping created.' : 'Mapping saved.');
-        if (this.returnTargetEntityId != null) {
-            this.subscriptions.add(this.catalog.getSnapshot().subscribe({
-                next: () => this.returnToTable(), error: () => this.refreshError = true
-            }));
-            return;
-        }
-        if (this.returnSource) {
-            this.subscriptions.add(this.catalog.getSnapshot().subscribe({
-                next: () => this.returnToSource(), error: () => this.refreshError = true
-            }));
-            return;
-        }
         this.refreshCatalog();
         if (created) {
             const route = this.adapterContext
                 ? ['/views/adapters', this.adapterId, 'mappings', detail.mappingId]
                 : ['/views/mappings', detail.mappingId, 'edit'];
-            this.router.navigate(route, {replaceUrl: true});
+            this.router.navigate(route, {queryParams: this.returnQuery, replaceUrl: true});
         }
     }
 
@@ -912,20 +903,21 @@ export class MappingEditorComponent implements OnInit, OnDestroy {
             && (column.scale ?? null) === (row.targetScale === UNSPECIFIED_SCALE ? null : row.targetScale ?? baseline?.scale ?? null);
     }
 
-    returnToTable() {
-        const entity = this.catalog.entities().get(this.returnTargetEntityId);
-        const namespace = entity && this.catalog.namespaces().get(entity.namespaceId);
-        if (entity && namespace) {
-            this.router.navigate(['/views/schema-editing', namespace.name + '.' + entity.name, 'mappings']);
-        } else {
-            this.router.navigate(['/views/schema-editing']);
+    get backLink(): (string | number)[] {
+        if (this.returnTargetEntityId != null) {
+            const entity = this.catalog.entities().get(this.returnTargetEntityId);
+            const namespace = entity && this.catalog.namespaces().get(entity.namespaceId);
+            return entity && namespace ? ['/views/schema-editing', namespace.name + '.' + entity.name, 'mappings'] : ['/views/schema-editing'];
         }
+        if (this.returnSource) {
+            return ['/views/mappings/source', this.returnSource.adapterId];
+        }
+        return this.adapterMappingsLink ?? (this.returnKind ? ['/views/mappings/kind', this.returnKind] : ['/views/mappings']);
     }
 
-    private returnToSource() {
-        this.router.navigate(['/views/mappings/source', this.returnSource.adapterId], {
-            queryParams: {sourceNamespace: this.returnSource.namespaceName, sourceTable: this.returnSource.physicalName}
-        });
+    get backQuery() {
+        return this.returnTargetEntityId == null && this.returnSource
+            ? {sourceNamespace: this.returnSource.namespaceName, sourceTable: this.returnSource.physicalName} : null;
     }
 
     refreshCatalog() {
@@ -937,12 +929,10 @@ export class MappingEditorComponent implements OnInit, OnDestroy {
         if (this.saving) {
             return;
         }
-        if (this.returnTargetEntityId != null) {
-            this.returnToTable();
-        } else if (this.returnSource) {
-            this.returnToSource();
+        if (this.backQuery) {
+            this.router.navigate(this.backLink, {queryParams: this.backQuery});
         } else {
-            this.router.navigate(this.adapterMappingsLink ?? ['/views/mappings']);
+            this.router.navigate(this.backLink);
         }
     }
 

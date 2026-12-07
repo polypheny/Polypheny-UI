@@ -216,7 +216,7 @@ export class MappingManagementComponent implements OnInit, OnDestroy, OnChanges 
             returnSourceAdapterId: this.sourceFilter.adapterId,
             returnSourceNamespace: this.sourceFilter.namespaceName,
             returnSourceTable: this.sourceFilter.physicalName
-        } : null;
+        } : !this.adapterContext && this.viewKind ? {returnKind: this.viewKind} : null;
     }
     sourceKey(source: CreationSource): string {
         if ('sourceEntityId' in source) {
@@ -275,7 +275,8 @@ export class MappingManagementComponent implements OnInit, OnDestroy, OnChanges 
                     : ['/views/mappings', 'document', 'create'];
                 const contextQuery = this.embedded ? {existingTargetEntityId: this.targetEntityId}
                     : this.sourceTargets ? this.mappingQuery()
-                    : !this.adapterContext && this.adapterId != null ? {adapterId: this.adapterId} : {};
+                    : {...(!this.adapterContext && this.adapterId != null ? {adapterId: this.adapterId} : {}),
+                        ...(this.mappingQuery() ?? {})};
                 this.router.navigate(route, {
                     queryParams: {...contextQuery, sourceEntityId: source.sourceEntityId, sourceAllocationId: source.sourceAllocationId}
                 });
@@ -289,7 +290,7 @@ export class MappingManagementComponent implements OnInit, OnDestroy, OnChanges 
                     ...(!this.adapterContext ? {adapterId: source.adapterId} : {}),
                     ...(source.sourceAllocationId == null ? {} : {sourceAllocationId: source.sourceAllocationId}),
                     ...(this.embedded ? {existingTargetEntityId: this.targetEntityId, returnTargetEntityId: this.targetEntityId} : {}),
-                    ...(this.sourceTargets ? this.mappingQuery() : {})}
+                    ...(this.mappingQuery() ?? {})}
             });
         }
     }

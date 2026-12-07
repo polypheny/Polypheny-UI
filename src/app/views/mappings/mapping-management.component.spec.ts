@@ -200,7 +200,7 @@ describe('MappingManagementComponent', () => {
             fixture.detectChanges();
             source.closest('form').querySelector<HTMLButtonElement>('button[type="submit"]').click();
             expect(navigate).toHaveBeenCalledOnceWith(['/views/mappings', 'document', 'create'], {
-                queryParams: {sourceEntityId: 50, sourceAllocationId: 60}
+                queryParams: {sourceEntityId: 50, sourceAllocationId: 60, ...(component.viewKind ? {returnKind: component.viewKind} : {})}
             });
             navigate.calls.reset();
 
@@ -346,7 +346,7 @@ describe('MappingManagementComponent', () => {
         params.next(convertToParamMap({kind: 'PHYSICAL_TO_LOGICAL'}));
         fixture.detectChanges();
         expect(component.sourceTargets).toBeFalse();
-        expect(component.mappingQuery()).toBeNull();
+        expect(component.mappingQuery()).toEqual({returnKind: 'PHYSICAL_TO_LOGICAL'});
         expect(fixture.nativeElement.querySelector('#create-mapping-source').disabled).toBeFalse();
     });
 
@@ -403,7 +403,7 @@ describe('MappingManagementComponent', () => {
         expect(table.textContent).toContain('public.customers');
         expect(table.textContent).toContain('Relational to Relational');
         expect(table.textContent).not.toContain('Orders');
-        expect(table.querySelector('a').getAttribute('href')).toBe('/views/mappings/31/edit');
+        expect(table.querySelector('a').getAttribute('href')).toBe('/views/mappings/31/edit?returnKind=PHYSICAL_TO_LOGICAL');
         expect(table.querySelector('.mapping-source a').getAttribute('href')).toBe('/views/mappings/source/7?sourceNamespace=files&sourceTable=customers.csv');
         expect(table.querySelector('.mapping-target a').getAttribute('href')).toBe('/views/schema-editing/public.customers/mappings');
         const cards = root.querySelector('c-card');
@@ -418,7 +418,27 @@ describe('MappingManagementComponent', () => {
         component.selectedSource = '7:51';
         const navigate = spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
         component.create();
-        expect(navigate).toHaveBeenCalledWith(['/views/mappings/create'], {queryParams: {adapterId: 7, targetEntityId: 51}});
+        expect(navigate).toHaveBeenCalledWith(['/views/mappings/create'], {queryParams: {adapterId: 7, targetEntityId: 51, returnKind: 'PHYSICAL_TO_LOGICAL'}});
+    });
+
+    it('preserves the kind list for document and relational edit and sidebar links', async () => {
+        query.next(convertToParamMap({}));
+        rows[1] = {...rows[1], kind: 'PHYSICAL_TO_LOGICAL'};
+        params.next(convertToParamMap({kind: 'PHYSICAL_TO_LOGICAL'}));
+        fixture.detectChanges();
+        await fixture.whenStable();
+        expect(component.mappingQuery()).toEqual({returnKind: 'PHYSICAL_TO_LOGICAL'});
+        const links = Array.from(fixture.nativeElement.querySelectorAll('tbody tr td:first-child a')) as HTMLAnchorElement[];
+        expect(links.map(link => link.getAttribute('href'))).toEqual([
+            '/views/mappings/31/edit?returnKind=PHYSICAL_TO_LOGICAL',
+            '/views/mappings/document/32?returnKind=PHYSICAL_TO_LOGICAL'
+        ]);
+        const navigate = spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
+        const nodes = sidebar.setNodes.calls.mostRecent().args[0][0].children;
+        for (const node of nodes) {
+            node.action(null, null, null);
+            expect(navigate.calls.mostRecent().args[1]).toEqual({queryParams: {returnKind: 'PHYSICAL_TO_LOGICAL'}});
+        }
     });
 
     it('updates the list and clears form selections when navigating between kind views', async () => {
@@ -434,7 +454,7 @@ describe('MappingManagementComponent', () => {
         const table: HTMLTableElement = fixture.nativeElement.querySelector('table');
         expect(table.textContent).toContain('Orders');
         expect(table.textContent).not.toContain('Customer import');
-        expect(table.querySelector('a').getAttribute('href')).toBe('/views/mappings/document/32');
+        expect(table.querySelector('a').getAttribute('href')).toBe('/views/mappings/document/32?returnKind=LOGICAL_TO_LOGICAL');
         expect(fixture.nativeElement.querySelector('#create-mapping-source').disabled).toBeTrue();
     });
 
