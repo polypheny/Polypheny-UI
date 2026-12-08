@@ -164,7 +164,7 @@ describe('DocumentMappingRulesComponent', () => {
         fixture.detectChanges();
         const source = view.querySelector<HTMLInputElement>('tbody:nth-of-type(2) app-document-source-path input');
         expect(source.classList.contains('is-invalid')).toBeTrue();
-        expect(fixture.debugElement.query(By.css('tbody:nth-of-type(2) app-document-source-path input')).injector.get(TooltipDirective, null)).toBeNull();
+        expect(tooltipFor(fixture, 'tbody:nth-of-type(2) app-document-source-path input').tooltip).toContain('Expansion paths must not overlap');
         expect(view.querySelector('.invalid-feedback')).toBeNull();
         editor.fields.at(1).controls.sourcePath.setValue('items');
         expect(editor.form.valid).toBeTrue();
@@ -914,14 +914,65 @@ describe('DocumentMappingRulesComponent', () => {
             path.value = '[invalid';
             path.dispatchEvent(new Event('input'));
             fixture.detectChanges();
-            if (rule === 'DOCUMENT_EXCLUDE_FIELD') {
-                expect(fixture.debugElement.query(By.css('app-document-source-path input')).injector.get(TooltipDirective, null)).toBeNull();
-            } else {
-                expect(tooltipMessages(fixture)).withContext(rule).toContain('Enter a valid field path');
-            }
+            expect(tooltipMessages(fixture)).withContext(rule).toContain('Enter a valid field path');
             path.value = '';
             path.dispatchEvent(new Event('input'));
         }
+    });
+
+    it('explains invalid Unwind source paths on hover and keyboard focus with or without discovery', fakeAsync(() => {
+        for (const fields of [[], [{path: ['people'], types: ['ARRAY']}]]) {
+            const {editor, fixture, view} = setup();
+            fixture.componentInstance.schema = {fields, sampledDocuments: 1, truncated: false};
+            editor.add();
+            const row = editor.fields.at(0);
+            row.patchValue({type: 'DOCUMENT_UNWIND_FIELD', sourcePath: 'people[]', targetPath: 'person'});
+            fixture.detectChanges();
+            const input = view.querySelector<HTMLInputElement>('app-document-source-path input');
+            const tooltip = tooltipFor(fixture, 'app-document-source-path input');
+            expect(input.classList.contains('is-invalid')).toBeTrue();
+            expect(tooltip.tooltip).toBe('Unwind requires a field path without array traversal.');
+            const table = view.querySelector('table');
+            const height = table.getBoundingClientRect().height;
+            input.dispatchEvent(new Event('mouseenter'));
+            tick(20);
+            fixture.detectChanges();
+            let popup = document.body.querySelector<HTMLElement>('[role="tooltip"]');
+            expect(popup.textContent).toContain('Unwind requires a field path without array traversal.');
+            expect(input.getAttribute('aria-describedby')).toBe(popup.id);
+            expect(view.contains(popup)).toBeFalse();
+            expect(Math.abs(table.getBoundingClientRect().height - height)).toBeLessThan(1);
+            input.dispatchEvent(new Event('mouseleave'));
+            tick(200);
+            fixture.detectChanges();
+            expect(document.body.querySelector('[role="tooltip"]')).toBeNull();
+            input.dispatchEvent(new Event('focusin'));
+            tick(20);
+            fixture.detectChanges();
+            popup = document.body.querySelector<HTMLElement>('[role="tooltip"]');
+            expect(popup.textContent).toContain('Unwind requires a field path without array traversal.');
+            row.controls.sourcePath.setValue('people');
+            fixture.detectChanges();
+            tick(200);
+            fixture.detectChanges();
+            expect(input.classList.contains('is-invalid')).toBeFalse();
+            expect(tooltip.tooltip).toBeNull();
+            expect(document.body.querySelector('[role="tooltip"]')).toBeNull();
+            fixture.destroy();
+        }
+    }));
+
+    it('passes source-path server errors to the tooltip and suppresses empty-input messages', () => {
+        const {editor, fixture} = setup();
+        editor.add();
+        editor.fields.at(0).patchValue({type: 'DOCUMENT_UNWIND_FIELD', sourcePath: 'people', targetPath: 'person'});
+        fixture.componentRef.setInput('serverError', {code: 'VALIDATION', message: 'Invalid rule',
+            fieldErrors: {'rules.1.sourcePath': 'The source path is not supported.'}});
+        fixture.detectChanges();
+        expect(tooltipFor(fixture, 'app-document-source-path input').tooltip).toBe('The source path is not supported.');
+        editor.fields.at(0).controls.sourcePath.setValue('');
+        fixture.detectChanges();
+        expect(tooltipFor(fixture, 'app-document-source-path input').tooltip).toBeNull();
     });
 
     it('marks missing constant fields as required without rendering required-value messages', () => {

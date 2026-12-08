@@ -1,6 +1,7 @@
 <div class="source-combo" [class.has-fields]="fields.length" cdkOverlayOrigin #origin="cdkOverlayOrigin">
     <input #input [class.form-select]="fields.length" [class.form-control]="!fields.length" [formControl]="control"
            placeholder="Field path" [class.is-invalid]="invalid" [attr.aria-invalid]="invalid"
+           [tooltip]="invalid ? errorMessage : null" container="body" placement="top" triggers="mouseenter:mouseleave focusin:focusout"
            [readOnly]="disabled" [attr.aria-label]="label" [attr.role]="fields.length ? 'combobox' : null" [attr.aria-haspopup]="fields.length ? 'tree' : null"
            [attr.aria-autocomplete]="fields.length ? 'list' : null"
            [attr.aria-expanded]="fields.length ? opened : null" [attr.aria-controls]="fields.length ? id : null" [attr.aria-activedescendant]="opened ? activeNodeId : null"

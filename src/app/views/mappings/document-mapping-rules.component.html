@@ -56,7 +56,8 @@
                 <tr>
                     <td>
                         <app-document-source-path *ngIf="row.controls.type.value !== 'DOCUMENT_CONSTANT'" [control]="row.controls.sourcePath" [fields]="schema?.fields || []" [disabled]="disabled"
-                                                  [label]="'Source path for rule ' + (i + 1)" [invalid]="!!editor.error(i, 'sourcePath', serverError)"></app-document-source-path>
+                                                  [label]="'Source path for rule ' + (i + 1)" [invalid]="!!editor.error(i, 'sourcePath', serverError)"
+                                                  [errorMessage]="tooltipError(i, 'sourcePath')"></app-document-source-path>
                     </td>
                     <td>
                         <select cSelect formControlName="type" (change)="editor.changeRuleType(i)" [attr.aria-label]="'Rule for row ' + (i + 1)"

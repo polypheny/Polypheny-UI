@@ -24,7 +24,7 @@ describe('DocumentSourcePathComponent', () => {
 
     beforeEach(() => TestBed.configureTestingModule({imports: [DocumentSourcePathComponent], teardown: {destroyAfterEach: true}}));
 
-    it('uses the same compact hint with or without discovery and keeps invalid fields red without tooltips', () => {
+    it('keeps invalid fields red without a tooltip when no error message is supplied', () => {
         const {fixture, input} = setup();
         expect(input.placeholder).toBe('Field path');
         fixture.componentRef.setInput('invalid', true);

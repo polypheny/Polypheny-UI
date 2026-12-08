@@ -2,6 +2,7 @@ import {CommonModule} from '@angular/common';
 import {OverlayModule} from '@angular/cdk/overlay';
 import {Component, ElementRef, Input, OnChanges, OnDestroy, ViewChild} from '@angular/core';
 import {FormControl, ReactiveFormsModule} from '@angular/forms';
+import {TooltipModule} from 'ngx-bootstrap/tooltip';
 import {ITreeOptions, TreeComponent, TreeModel, TreeModule, TreeNode} from '@ali-hm/angular-tree-component';
 import {DocumentSchemaField} from './mapping.model';
 import {formatDocumentPath, parseDocumentPath} from './document-mapping-rules';
@@ -20,7 +21,7 @@ let nextPicker = 0;
 @Component({
     selector: 'app-document-source-path',
     standalone: true,
-    imports: [CommonModule, ReactiveFormsModule, OverlayModule, TreeModule],
+    imports: [CommonModule, ReactiveFormsModule, OverlayModule, TreeModule, TooltipModule],
     templateUrl: './document-source-path.component.html',
     styleUrls: ['./document-source-path.component.scss']
 })
@@ -29,6 +30,7 @@ export class DocumentSourcePathComponent implements OnChanges, OnDestroy {
     @Input() fields: DocumentSchemaField[] = [];
     @Input() disabled = false;
     @Input() invalid = false;
+    @Input() errorMessage: string | null = null;
     @Input() label: string;
     @ViewChild('input') input: ElementRef<HTMLInputElement>;
     @ViewChild(TreeComponent) set tree(component: TreeComponent | undefined) {
