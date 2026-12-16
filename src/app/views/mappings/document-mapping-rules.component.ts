@@ -54,7 +54,11 @@ export class DocumentMappingRulesComponent implements OnChanges, OnDestroy {
     }
 
     tooltipError(index: number, field: string): string | null {
-        const value = this.editor.fields.at(index).get(field)?.value;
+        const row = this.editor.fields.at(index);
+        if (field === 'targetPath' && this.editor.targetPathOptional(row.controls.type.value)) {
+            return this.editor.visibleError(index, field, this.serverError);
+        }
+        const value = row.get(field)?.value;
         if ((['sourcePath', 'targetPath', 'value', 'defaultValue'].includes(field) && !value?.trim())
             || (['targetType', 'valueType', 'defaultType'].includes(field) && !value)) {
             return null;

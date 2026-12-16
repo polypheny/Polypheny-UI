@@ -107,7 +107,20 @@ export interface MappingValidation {
     identifierMessage: string;
 }
 
+export type MappingValueType = 'STRING' | 'NUMBER' | 'BOOLEAN' | 'NULL' | 'ERROR';
+
+export interface MappingRuleOption<T extends string = string> {
+    type: T;
+    label: string;
+    supportedTargetTypes: string[];
+    supportedDefaultTypes: MappingValueType[];
+    supportedConstantTypes: MappingValueType[];
+    targetPathOptional?: boolean;
+    allowsChildOverrides?: boolean;
+}
+
 export interface MappingDetail extends MappingSummary {
+    constants?: RelConstantColumn[];
     fixedTargetEntityId?: number;
     targetColumns?: MappingColumn[];
     revision: string;
@@ -118,7 +131,7 @@ export interface MappingDetail extends MappingSummary {
     rules: MappingRule[];
     excludedColumnRules?: Record<number, string>;
     validation: MappingValidation;
-    availableRules?: {type: string; label: string}[];
+    availableRules?: MappingRuleOption[];
     typeParameters?: Record<string, MappingTypeParameters>;
 }
 
@@ -134,7 +147,7 @@ export interface DocumentMappingDetail extends Omit<MappingSummary, 'logicalTabl
     rules: MappingRule[];
     validation: MappingValidation;
     documentRules?: DocumentRules;
-    availableRules?: {type: DocumentFieldRuleType; label: string}[];
+    availableRules?: MappingRuleOption<DocumentFieldRuleType>[];
     targetTypeOptions?: string[];
     typeParameters?: Record<string, MappingTypeParameters>;
 }
@@ -142,7 +155,7 @@ export interface DocumentMappingDetail extends Omit<MappingSummary, 'logicalTabl
 export type DocumentMode = 'ENTIRE_DOCUMENT' | 'SELECTED_FIELDS';
 export type DocumentFieldRuleType = 'DOCUMENT_COPY_FIELD' | 'DOCUMENT_CONVERT_FIELD' | 'DOCUMENT_EXCLUDE_FIELD' | 'DOCUMENT_UNWIND_FIELD' | 'DOCUMENT_CONSTANT';
 
-export type DocumentConstantValue = string | number | boolean | null;
+export type MappingScalarValue = string | number | boolean | null;
 
 export interface DocumentFieldRule {
     type: DocumentFieldRuleType;
@@ -151,8 +164,8 @@ export interface DocumentFieldRule {
     targetType?: string | null;
     precision?: number | null;
     scale?: number | null;
-    value?: DocumentConstantValue;
-    defaultValue?: DocumentConstantValue;
+    value?: MappingScalarValue;
+    defaultValue?: MappingScalarValue;
     errorAsDefault?: boolean;
 }
 
@@ -224,11 +237,18 @@ export interface AdapterMappings {
 }
 
 export interface MappingDraft {
+    constants?: RelConstantColumn[];
     mappingName: string;
     targetNamespaceId?: number;
     logicalTableName: string;
     columns: { logicalColumnId: number; logicalName: string; included: boolean; targetType?: string; targetNullable?: boolean;
         targetPrecision?: number; targetScale?: number; ruleType?: string }[];
+}
+
+export interface RelConstantColumn {
+    logicalColumnId?: number | null;
+    logicalName: string;
+    value: MappingScalarValue;
 }
 
 export interface MappingUpdate extends MappingDraft {

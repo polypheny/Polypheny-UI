@@ -13,7 +13,10 @@ import {BreadcrumbItem} from '../../components/breadcrumb/breadcrumb-item';
 import {MappingSidebarService} from './mapping-sidebar.service';
 import {isDocumentMappingDetail, MappingColumn, MappingColumnCheck, MappingConversionRequest, MappingDetail, MappingDraft, MappingError, MappingSummary, MappingUpdate, mappingDetailLink, mappingKindLabel, PhysicalSourceSelection, readPhysicalSource, mappingUsesSource, MAPPING_KINDS, MappingKind} from './mapping.model';
 
+import {RelationalConstantsEditor} from './relational-mapping-constants';
+
 const COPY_RULE = 'REL_COPY_COLUMN';
+
 const CONVERT_RULE = 'REL_CONVERT_COLUMN';
 const UNSPECIFIED_SCALE = -2147483648; // AlgDataType.SCALE_NOT_SPECIFIED
 
@@ -29,6 +32,17 @@ interface ConversionCheck {
     styleUrls: ['./mapping-editor.component.scss']
 })
 export class MappingEditorComponent implements OnInit, OnDestroy {
+    readonly constants = new RelationalConstantsEditor();
+
+    get canAddConstant(): boolean {
+        return this.canEdit && !this.fixedTarget && !this.saving
+            && this.constants.supportedTypes.length > 0;
+    }
+
+    constantsChanged() {
+        this.clearRuleErrors();
+        this.columns.updateValueAndValidity({emitEvent: false});
+    }
     private readonly mappings = inject(MappingService);
     private readonly catalog = inject(CatalogService);
     private readonly route = inject(ActivatedRoute);
@@ -303,7 +317,7 @@ export class MappingEditorComponent implements OnInit, OnDestroy {
     }
 
     get canSave(): boolean {
-        return this.canEdit && (this.dirty || this.isCreate) && this.form.valid && !this.saving && !this.conflict
+        return this.canEdit && (this.dirty || this.isCreate) && this.form.valid && !this.constants.form.invalid && !this.saving && !this.conflict
             && !this.summariesLoading && !this.summaryError && !Object.keys(this.saveError?.fieldErrors || {}).length;
     }
 
@@ -386,7 +400,7 @@ export class MappingEditorComponent implements OnInit, OnDestroy {
     }
 
     sourceTypeDisplay(typeDisplay: string): string {
-        return typeDisplay?.replace(/\s+NOT NULL$/i, '') || '—';
+        return typeDisplay?.replace(/\s+NOT NULL$/i, '') || '';
     }
 
     private initialRuleType(column: MappingColumn): string {
@@ -421,7 +435,8 @@ export class MappingEditorComponent implements OnInit, OnDestroy {
     }
 
     canSelectRule(column: MappingColumn): boolean {
-        return this.canConfigureTarget(column) && this.ruleOptions.length === 2;
+        return this.canConfigureTarget(column) && this.ruleOptions.some(rule => rule.type === COPY_RULE)
+            && this.ruleOptions.some(rule => rule.type === CONVERT_RULE);
     }
 
     private updateTargetTypeControls(row: AbstractControl, column: MappingColumn) {
@@ -463,6 +478,17 @@ export class MappingEditorComponent implements OnInit, OnDestroy {
 
     private validateTypeParameters(row: AbstractControl): ValidationErrors | null {
         const {targetType, targetPrecision, targetScale} = row.getRawValue();
+        if (row.get('ruleType').enabled && !this.ruleOptions.some(rule => rule.type === row.get('ruleType').value)) {
+            return {ruleType: 'Choose a supported mapping rule.'};
+        }
+        if (row.get('targetType').enabled && row.get('ruleType').value === CONVERT_RULE) {
+            if (!targetType) { return {targetType: 'Choose a target type for Convert.'}; }
+            const column = this.detail.columns.find(field => field.logicalColumnId === row.get('logicalColumnId').value);
+            const supportedTypes = this.ruleOptions.find(rule => rule.type === CONVERT_RULE)?.supportedTargetTypes ?? [];
+            if (!column?.targetTypeOptions?.includes(targetType) || !supportedTypes.includes(targetType)) {
+                return {targetType: 'Choose a supported target type for Convert.'};
+            }
+        }
         const parameters = this.detail.typeParameters?.[targetType];
         if (!parameters || row.get('targetPrecision').disabled) {
             return null;
@@ -472,7 +498,9 @@ export class MappingEditorComponent implements OnInit, OnDestroy {
             || targetPrecision < parameters.minPrecision || (parameters.maxPrecision != null && targetPrecision > parameters.maxPrecision));
         const invalidScale = targetScale != null && (!Number.isInteger(targetScale) || targetScale < 0
             || parameters.maxScale == null || targetScale > parameters.maxScale || precision == null || targetScale > precision);
-        return invalidPrecision || invalidScale ? {typeParameters: true} : null;
+        return invalidPrecision || invalidScale ? {typeParameters: true,
+            ...(invalidPrecision ? {targetPrecision: 'Enter a valid precision or length.'} : {}),
+            ...(invalidScale ? {targetScale: 'Enter a decimal scale between zero and the precision.'} : {})} : null;
     }
 
     private mappingNameValidator(detail: MappingDetail) {
@@ -528,6 +556,7 @@ export class MappingEditorComponent implements OnInit, OnDestroy {
             column.updateValueAndValidity({onlySelf: true, emitEvent: false});
         });
         this.columns.updateValueAndValidity({emitEvent: false});
+        this.constants.form.updateValueAndValidity({emitEvent: false});
 
     }
 
@@ -549,11 +578,41 @@ export class MappingEditorComponent implements OnInit, OnDestroy {
     }
 
     private clearFieldError(field: string) {
+        if (this.saveError?.code === 'REVISION') { return; }
         if (this.saveError?.fieldErrors?.[field]) {
             const fieldErrors = {...this.saveError.fieldErrors};
             delete fieldErrors[field];
             this.saveError = Object.keys(fieldErrors).length ? {...this.saveError, fieldErrors} : null;
         }
+    }
+
+    private clearRuleErrors() {
+        if (!this.saveError?.fieldErrors || this.saveError.code === 'REVISION') { return; }
+        const fieldErrors = Object.fromEntries(Object.entries(this.saveError.fieldErrors)
+            .filter(([key]) => key !== 'columns' && !key.startsWith('columns.') && key !== 'constants' && !key.startsWith('constants.')));
+        if (Object.keys(fieldErrors).length !== Object.keys(this.saveError.fieldErrors).length) {
+            this.saveError = Object.keys(fieldErrors).length ? {...this.saveError, fieldErrors} : null;
+        }
+    }
+
+    columnError(index: number, field: string): string | null {
+        const row = this.columns.at(index);
+        const key = `columns.${row.get('logicalColumnId').value}${field ? '.' + field : ''}`;
+        const serverError = this.saveError?.fieldErrors?.[key];
+        if (serverError) { return serverError; }
+        return field === 'logicalName' ? this.fieldError(row.get(field), key) : row.errors?.[field] ?? null;
+    }
+
+    columnTooltipError(index: number, field: string): string | null {
+        const value = this.columns.at(index).get(field)?.value;
+        if ((field === 'logicalName' && !value?.trim()) || (field === 'targetType' && !value)) { return null; }
+        return this.columnError(index, field);
+    }
+
+    rulesError(): string | null {
+        return this.saveError?.fieldErrors?.columns ?? this.constants.error(-1, '', this.saveError)
+            ?? (this.columns.hasError('noIncludedFields') ? 'Include at least one field in the target entity.'
+                : this.columns.hasError('incompatibleTarget') ? 'The included source fields must match all existing target columns in name, type and nullability.' : null);
     }
 
     fieldError(control: AbstractControl, field: string): string | null {
@@ -617,10 +676,15 @@ export class MappingEditorComponent implements OnInit, OnDestroy {
                 }, row => this.validateTypeParameters(row));
             }), control => {
                 const rows = (control as FormArray).getRawValue() as MappingDraft['columns'];
-                const errors = {...(rows.some(c => c.included) ? {} : {noIncludedFields: true}), ...this.targetCompatibilityErrors(control as FormArray)};
+                const errors = {...(rows.some(c => c.included) || this.constants.fields.length ? {} : {noIncludedFields: true}), ...this.targetCompatibilityErrors(control as FormArray)};
                 return Object.keys(errors).length ? errors : null;
             })
         });
+        this.constants.sourceNames = () => this.columns.getRawValue().map(column => column.logicalName);
+        this.constants.includedSourceCount = () => this.includedCount;
+        this.constants.normalize = name => this.normalizeName(name, this.detail);
+        this.constants.reset(detail);
+        this.fieldSubscriptions.add(this.constants.form.valueChanges.subscribe(() => this.constantsChanged()));
         for (const field of ['mappingName', 'logicalTableName']) {
             this.fieldSubscriptions.add(this.form.get(field).valueChanges.subscribe(() => this.clearFieldError(field)));
         }
@@ -632,10 +696,8 @@ export class MappingEditorComponent implements OnInit, OnDestroy {
         }));
         this.columns.controls.forEach((column, i) => {
             const original = detail.columns[i];
-            const field = 'columns.' + column.get('logicalColumnId').value;
             this.fieldSubscriptions.add(column.get('logicalName').valueChanges.subscribe(() => {
-                this.clearFieldError(field);
-                this.clearFieldError('columns');
+                this.clearRuleErrors();
                 this.validateColumns();
             }));
             this.fieldSubscriptions.add(column.get('ruleType').valueChanges.subscribe(ruleType => {
@@ -643,21 +705,18 @@ export class MappingEditorComponent implements OnInit, OnDestroy {
                     const source = original.physicalReferences[0]?.type ? original.physicalReferences[0] : original;
                     column.patchValue({targetType: source.type, targetPrecision: source.precision ?? null,
                         targetScale: source.scale ?? null}, {emitEvent: false});
+                } else {
+                    column.patchValue({targetType: null, targetPrecision: null, targetScale: null}, {emitEvent: false});
                 }
+                ['targetType', 'targetPrecision', 'targetScale'].forEach(name => column.get(name).markAsUntouched());
                 this.updateTargetTypeControls(column, original);
-                this.clearFieldError(field);
+                this.clearRuleErrors();
             }));
-            this.fieldSubscriptions.add(column.get('targetType').valueChanges.subscribe(type => {
-                const source = original.physicalReferences[0];
-                const baseline = type === original.type ? original : type === source?.type ? source : undefined;
-                const parameters = detail.typeParameters?.[type];
-                column.patchValue({
-                    targetPrecision: baseline ? baseline.precision ?? null : parameters?.defaultPrecision ?? null,
-                    targetScale: baseline ? baseline.scale ?? null : parameters?.defaultScale ?? null
-                }, {emitEvent: false});
+            this.fieldSubscriptions.add(column.get('targetType').valueChanges.subscribe(() => {
+                column.patchValue({targetPrecision: null, targetScale: null}, {emitEvent: false});
             }));
             for (const control of ['targetType', 'targetNullable', 'targetPrecision', 'targetScale']) {
-                this.fieldSubscriptions.add(column.get(control).valueChanges.subscribe(() => this.clearFieldError(field)));
+                this.fieldSubscriptions.add(column.get(control).valueChanges.subscribe(() => this.clearRuleErrors()));
             }
             this.fieldSubscriptions.add(column.get('included').valueChanges.subscribe(included => {
                 if (included && this.canEdit && !this.schemaLocked) {
@@ -676,8 +735,7 @@ export class MappingEditorComponent implements OnInit, OnDestroy {
                     column.get('targetNullable').disable({emitEvent: false});
                 }
                 this.updateTargetTypeControls(column, original);
-                this.clearFieldError(field);
-                this.clearFieldError('columns');
+                this.clearRuleErrors();
                 this.validateColumns();
             }));
         });
@@ -687,6 +745,8 @@ export class MappingEditorComponent implements OnInit, OnDestroy {
             this.form.get('logicalTableName').disable({emitEvent: false});
         }
         if (this.schemaLocked) { this.columns.disable({emitEvent: false}); }
+        if (this.fixedTarget || !this.canEdit) { this.constants.form.disable({emitEvent: false}); }
+        else { this.constants.form.enable({emitEvent: false}); }
         if (!this.canEdit) { this.form.disable(); }
         this.baseline = JSON.stringify(this.draft());
         this.setBreadcrumbs();
@@ -765,6 +825,7 @@ export class MappingEditorComponent implements OnInit, OnDestroy {
         const value = this.form.getRawValue();
         return {
             mappingName: value.mappingName.trim(),
+            ...(this.constants.fields.length || this.detail.constants?.length ? {constants: this.constants.value()} : {}),
             targetNamespaceId: value.targetNamespaceId,
             logicalTableName: value.logicalTableName.trim(),
             columns: value.columns.map((c, i) => {
@@ -853,6 +914,7 @@ export class MappingEditorComponent implements OnInit, OnDestroy {
                 const matches = detail && !isDocumentMappingDetail(detail) && detail.mappingName === request.mappingName
                     && detail.namespaceId === request.targetNamespaceId
                     && this.normalizeName(detail.logicalTableName, detail) === this.normalizeName(request.logicalTableName, detail)
+                    && this.constantsMatch(detail, request)
                     && (this.isCreate ? this.createdColumnsMatch(detail, request) : detail.columns.length === request.columns.length
                     && detail.columns.every(c => {
                         const requested = request.columns.find(r => r.logicalColumnId === c.logicalColumnId);
@@ -886,6 +948,15 @@ export class MappingEditorComponent implements OnInit, OnDestroy {
                     && this.targetSettingsMatch(detail, column, row, source)
                     && source.physicalReferences.every(reference => column.physicalReferences.some(saved => saved.physicalName === reference.physicalName));
             }));
+    }
+
+    private constantsMatch(detail: MappingDetail, request: MappingUpdate): boolean {
+        const saved = detail.constants ?? [];
+        const requested = request.constants ?? [];
+        return saved.length === requested.length && saved.every((constant, i) =>
+            (requested[i].logicalColumnId == null || constant.logicalColumnId === requested[i].logicalColumnId)
+            && this.normalizeName(constant.logicalName, detail) === this.normalizeName(requested[i].logicalName, detail)
+            && constant.value === requested[i].value);
     }
 
     private targetSettingsMatch(detail: MappingDetail, column: MappingColumn, row: MappingDraft['columns'][number], original: MappingColumn): boolean {

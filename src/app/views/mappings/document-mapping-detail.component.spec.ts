@@ -20,8 +20,8 @@ class MappingListStubComponent {}
 
 describe('DocumentMappingDetailComponent', () => {
     const detail = {
-        availableRules: [{type: 'DOCUMENT_COPY_FIELD', label: 'Copy'}, {type: 'DOCUMENT_CONVERT_FIELD', label: 'Convert'},
-            {type: 'DOCUMENT_UNWIND_FIELD', label: 'Unwind'}, {type: 'DOCUMENT_CONSTANT', label: 'Constant'}, {type: 'DOCUMENT_EXCLUDE_FIELD', label: 'Exclude'}],
+        availableRules: [{type: 'DOCUMENT_COPY_FIELD', label: 'Copy', supportedTargetTypes: [], supportedDefaultTypes: ['STRING', 'NUMBER', 'BOOLEAN', 'NULL'], supportedConstantTypes: []}, {type: 'DOCUMENT_CONVERT_FIELD', label: 'Convert', supportedTargetTypes: ['BOOLEAN', 'INTEGER', 'BIGINT', 'DECIMAL', 'DOUBLE', 'VARCHAR', 'DATE', 'TIME', 'TIMESTAMP'], supportedDefaultTypes: ['STRING', 'NUMBER', 'BOOLEAN', 'NULL', 'ERROR'], supportedConstantTypes: []},
+            {type: 'DOCUMENT_UNWIND_FIELD', label: 'Unwind', supportedTargetTypes: [], supportedDefaultTypes: [], supportedConstantTypes: []}, {type: 'DOCUMENT_CONSTANT', label: 'Constant', supportedTargetTypes: [], supportedDefaultTypes: [], supportedConstantTypes: ['STRING', 'NUMBER', 'BOOLEAN', 'NULL']}, {type: 'DOCUMENT_EXCLUDE_FIELD', label: 'Exclude', supportedTargetTypes: [], supportedDefaultTypes: [], supportedConstantTypes: []}],
         mappingId: 31, mappingName: 'Customer documents', adapterId: 7, adapterName: 'json_source',
         sourceModel: DataModel.DOCUMENT, targetModel: DataModel.DOCUMENT, kind: 'PHYSICAL_TO_LOGICAL', namespaceName: 'reports', logicalCollectionName: 'archive',
         namespaceId: 3, targetEntityId: 70, namespaceCaseSensitive: false,
@@ -365,7 +365,7 @@ describe('DocumentMappingDetailComponent', () => {
         flushMappingList();
         harness.detectChanges();
 
-        expect(harness.routeNativeElement.textContent).toContain('Unconfigured source fields pass through.');
+        expect(harness.routeNativeElement.textContent).toContain('All source fields are retained unless explicitly excluded.');
     });
 
     it('saves both names with the current revision and displays the accepted names', async () => {
@@ -411,7 +411,7 @@ describe('DocumentMappingDetailComponent', () => {
         expect(view.querySelector('#document-mapping-name')).toBeNull();
         expect(view.querySelector('c-card-header').textContent).toContain('Archived customers');
         expect(collectionName(view)).toBe('customer_archive');
-        expect(view.textContent).toContain('Unconfigured source fields pass through.');
+        expect(view.textContent).toContain('All source fields are retained unless explicitly excluded.');
         expect(sidebar.setNodes.calls.mostRecent().args[0][0].children[0].name).toBe('Archived customers');
         expect(getSnapshot).toHaveBeenCalledTimes(1);
     });

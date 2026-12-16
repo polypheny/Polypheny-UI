@@ -5,10 +5,10 @@
         <label><input cFormCheckInput type="radio" formControlName="mode" value="SELECTED_FIELDS"> Selected fields only</label>
     </div>
     <p class="text-body-secondary" *ngIf="editor.mode === 'ENTIRE_DOCUMENT'">
-        Unconfigured source fields pass through.
+        All source fields are retained unless explicitly excluded. Writes replace existing target fields. Excluded paths stay absent after writes.
     </p>
     <p class="text-body-secondary" *ngIf="editor.mode === 'SELECTED_FIELDS'">
-        Only selected fields will be included.
+        Only fields produced by rules will be included.
     </p>
     <div class="empty-document-option">
         <label><input cFormCheckInput type="checkbox" formControlName="includeEmptyDocuments"> Include empty documents</label>
@@ -71,7 +71,7 @@
                     </td>
                     <td>
                         <input *ngIf="row.controls.type.value !== 'DOCUMENT_EXCLUDE_FIELD'"
-                               cFormControl formControlName="targetPath" placeholder="Field path" [attr.aria-label]="'Target path for rule ' + (i + 1)"
+                               cFormControl formControlName="targetPath" [placeholder]="editor.targetPathOptional(row.controls.type.value) ? 'Document root' : 'Field path'" [attr.aria-label]="'Target path for rule ' + (i + 1)"
                                [class.is-invalid]="editor.error(i, 'targetPath', serverError)"
                                [tooltip]="tooltipError(i, 'targetPath')" container="body" placement="top" triggers="mouseenter:mouseleave focusin:focusout">
                     </td>
@@ -82,10 +82,7 @@
                                     [class.is-invalid]="editor.error(i, 'valueType', serverError)"
                                     [tooltip]="tooltipError(i, 'valueType')" container="body" placement="top" triggers="mouseenter:mouseleave focusin:focusout">
                                 <option [ngValue]="null" disabled hidden>Select type</option>
-                                <option value="STRING">String</option>
-                                <option value="NUMBER">Number</option>
-                                <option value="BOOLEAN">Boolean</option>
-                                <option value="NULL">Null</option>
+                                <option *ngFor="let type of editor.constantTypes(row.controls.type.value)" [value]="type">{{ type | titlecase }}</option>
                             </select>
                             <div class="type-parameters">
                                 <label [attr.for]="'document-constant-value-' + i">Value:
@@ -105,12 +102,12 @@
                                 </label>
                             </div>
                         </ng-container>
-                        <ng-container *ngIf="row.controls.type.value === 'DOCUMENT_CONVERT_FIELD'">
+                        <ng-container *ngIf="editor.targetTypes(row.controls.type.value).length">
                             <select cSelect formControlName="targetType" (change)="editor.changeType(i)" [attr.aria-label]="'Target type for rule ' + (i + 1)"
                                     [class.is-invalid]="editor.error(i, 'targetType', serverError)"
                                     [tooltip]="tooltipError(i, 'targetType')" container="body" placement="top" triggers="mouseenter:mouseleave focusin:focusout">
                                 <option [ngValue]="null" disabled hidden>Select type</option>
-                                <option *ngFor="let type of editor.targetTypes" [ngValue]="type">{{ type }}</option>
+                                <option *ngFor="let type of editor.targetTypes(row.controls.type.value)" [ngValue]="type">{{ type }}</option>
                             </select>
                             <div class="type-parameters" *ngIf="editor.parameters(row.controls.targetType.value) as parameters">
                                 <label>{{ row.controls.targetType.value === 'VARCHAR' ? 'Length' : 'Precision' }}
@@ -140,11 +137,7 @@
                                         [class.is-invalid]="editor.error(i, 'defaultType', serverError)"
                                         [tooltip]="tooltipError(i, 'defaultType')" container="body" placement="top" triggers="mouseenter:mouseleave focusin:focusout">
                                     <option [ngValue]="null" disabled hidden>Select type</option>
-                                    <option value="STRING">String</option>
-                                    <option value="NUMBER">Number</option>
-                                    <option value="BOOLEAN">Boolean</option>
-                                    <option value="NULL">Null</option>
-                                    <option *ngIf="row.controls.type.value === 'DOCUMENT_CONVERT_FIELD'" [value]="'ERROR'">Error</option>
+                                    <option *ngFor="let type of editor.defaultTypes(row.controls.type.value)" [value]="type">{{ type | titlecase }}</option>
                                 </select>
                                 <input *ngIf="row.controls.defaultType.value === 'NULL'" cFormControl value="null" disabled
                                        [attr.aria-label]="'Default value for rule ' + (i + 1)">

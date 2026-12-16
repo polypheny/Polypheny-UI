@@ -14,7 +14,8 @@ import {ToasterService} from '../../components/toast-exposer/toaster.service';
 import {BreadcrumbService} from '../../components/breadcrumb/breadcrumb.service';
 import {LeftSidebarService} from '../../components/left-sidebar/left-sidebar.service';
 import {DataModel} from '../../models/ui-request.model';
-import {TooltipModule} from 'ngx-bootstrap/tooltip';
+import {TooltipDirective, TooltipModule} from 'ngx-bootstrap/tooltip';
+import {By} from '@angular/platform-browser';
 
 describe('MappingEditorComponent', () => {
     let sidebar: jasmine.SpyObj<LeftSidebarService>;
@@ -30,7 +31,7 @@ describe('MappingEditorComponent', () => {
         detail = {
             adapterId: 7, adapterName: 'csv_source', mappingId: 31, mappingName: 'Import', targetEntityId: 50,
             kind: 'PHYSICAL_TO_LOGICAL', sourceModel: DataModel.RELATIONAL, targetModel: DataModel.RELATIONAL,
-            availableRules: [{type: 'REL_COPY_COLUMN', label: 'Copy source value'}],
+            availableRules: [{type: 'REL_COPY_COLUMN', label: 'Copy source value', supportedTargetTypes: [], supportedDefaultTypes: [], supportedConstantTypes: []}],
             rules: [{type: 'REL_COPY_COLUMN', targetLogicalColumnId: 101}, {type: 'REL_COPY_COLUMN', targetLogicalColumnId: 102}],
             validation: {
                 mappingNameMaxLength: 255, identifierMaxLength: 100, identifierPattern: '[a-zA-Z_][a-zA-Z0-9_]*',
@@ -77,8 +78,123 @@ describe('MappingEditorComponent', () => {
 
     afterEach(() => fixture.destroy());
 
+    function tooltipFor(selector: string): TooltipDirective {
+        return fixture.debugElement.query(By.css(selector)).injector.get(TooltipDirective);
+    }
+
+    it('adds and saves source-free constants and allows a constants-only target', () => {
+        detail.availableRules.push({type: 'REL_CONSTANT_COLUMN', label: 'Constant', supportedTargetTypes: [], supportedDefaultTypes: [], supportedConstantTypes: ['STRING', 'NUMBER', 'BOOLEAN', 'NULL']});
+        route.paramMap.next(convertToParamMap({adapterId: '7', mappingId: '31'}));
+        fixture.detectChanges();
+        const add = Array.from(fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>)
+            .find(button => button.textContent.includes('Add constant column'));
+        expect(add).toBeTruthy();
+        expect(fixture.nativeElement.querySelector('.constant-columns')).toBeNull();
+        add.click();
+        fixture.detectChanges();
+        const root: HTMLElement = fixture.nativeElement;
+        expect(root.querySelectorAll('.rules-section table').length).toBe(1);
+        const name = root.querySelector<HTMLInputElement>('[aria-label="Target name for constant 1"]');
+        name.value = 'origin';
+        name.dispatchEvent(new Event('input'));
+        const type = root.querySelector<HTMLSelectElement>('[aria-label="Type for constant 1"]');
+        type.value = 'STRING';
+        type.dispatchEvent(new Event('change'));
+        fixture.detectChanges();
+        const value = root.querySelector<HTMLInputElement>('[aria-label="Value for constant 1"]');
+        value.value = 'CRM';
+        value.dispatchEvent(new Event('input'));
+        component.setAllIncluded(false);
+        fixture.detectChanges();
+        const section = root.querySelector<HTMLElement>('.constant-columns');
+        const constantRow = section.querySelector<HTMLFieldSetElement>('.constant-row');
+        expect(section.querySelector('h3').textContent).toBe('Constant Columns');
+        expect(section.previousElementSibling).toBe(root.querySelector('.table-responsive'));
+        expect(section.querySelector('table, th, td')).toBeNull();
+        expect(root.querySelectorAll('.rules-table tbody').length).toBe(detail.columns.length);
+        expect(Array.from(constantRow.querySelectorAll('label'), label => label.textContent.trim())).toEqual(['Name:', 'Type:', 'Value:']);
+        for (const label of Array.from(constantRow.querySelectorAll('label'))) {
+            expect(label.control).toBe(constantRow.querySelector<HTMLElement>('#' + label.htmlFor));
+        }
+        expect(constantRow.querySelector('.source-cell, .rule-cell, .nullable-column, .check-column')).toBeNull();
+        for (const width of ['1200px', '800px']) {
+            root.style.width = width;
+            const controls = Array.from(constantRow.querySelectorAll<HTMLElement>('input, select, button'));
+            for (const control of controls) {
+                const bounds = control.getBoundingClientRect();
+                const first = controls[0].getBoundingClientRect();
+                expect(Math.abs(bounds.top + bounds.height / 2 - first.top - first.height / 2)).toBeLessThan(1);
+            }
+        }
+        expect(component.canSave).toBeTrue();
+        expect(component.dirty).toBeTrue();
+        const constants = [{logicalColumnId: 99, logicalName: 'origin', value: 'CRM'}];
+        mappings.update.and.returnValue(of({...detail, revision: 'saved', constants,
+            columns: detail.columns.map(column => ({...column, included: false})), rules: [{type: 'REL_CONSTANT_COLUMN', targetLogicalColumnId: 99}]}));
+        component.save();
+        expect(mappings.update.calls.mostRecent().args[0].constants).toEqual([{logicalColumnId: null, logicalName: 'origin', value: 'CRM'}]);
+        expect(component.constants.value()).toEqual(constants);
+        expect(component.dirty).toBeFalse();
+        fixture.detectChanges();
+        root.querySelector<HTMLButtonElement>('[aria-label="Remove constant 1"]').click();
+        fixture.detectChanges();
+        expect(root.querySelector('.constant-row')).toBeNull();
+        expect(root.querySelector('.constant-columns')).toBeNull();
+        expect(component.canSave).toBeFalse();
+    });
+
+    it('locks constants for shared targets and includes constant edits in discard protection', () => {
+        detail.constants = [{logicalColumnId: 99, logicalName: 'origin', value: 'CRM'}];
+        detail.availableRules.push({type: 'REL_CONSTANT_COLUMN', label: 'Constant', supportedTargetTypes: [], supportedDefaultTypes: [], supportedConstantTypes: ['STRING', 'NUMBER', 'BOOLEAN', 'NULL']});
+        route.paramMap.next(convertToParamMap({adapterId: '7', mappingId: '31'}));
+        component.constants.fields.at(0).controls.value.setValue('ERP');
+        expect(component.dirty).toBeTrue();
+        const confirmation = component.canDeactivate();
+        expect(confirmation instanceof Promise).toBeTrue();
+        component.answerConfirmation(false);
+        detail.fixedTargetEntityId = detail.targetEntityId;
+        route.paramMap.next(convertToParamMap({adapterId: '7', mappingId: '31'}));
+        expect(component.canAddConstant).toBeFalse();
+        expect(component.constants.form.disabled).toBeTrue();
+        fixture.detectChanges();
+        const root: HTMLElement = fixture.nativeElement;
+        expect(root.querySelector<HTMLInputElement>('[aria-label="Target name for constant 1"]').disabled).toBeTrue();
+        expect(root.querySelector<HTMLSelectElement>('[aria-label="Type for constant 1"]').disabled).toBeTrue();
+        expect(root.querySelector<HTMLInputElement>('[aria-label="Value for constant 1"]').disabled).toBeTrue();
+        expect(root.querySelector('[aria-label="Remove constant 1"]')).toBeNull();
+    });
+
+    it('adds one form row per constant and preserves identities and values when another row is removed', () => {
+        loadConstant('CRM');
+        const root: HTMLElement = fixture.nativeElement;
+        root.querySelector<HTMLButtonElement>('.rules-heading-actions button').click();
+        fixture.detectChanges();
+        expect(root.querySelectorAll('.constant-columns').length).toBe(1);
+        expect(root.querySelectorAll('.constant-row').length).toBe(2);
+        expect(root.querySelectorAll('.rules-table tbody').length).toBe(detail.columns.length);
+        const second = component.constants.fields.at(1);
+        second.patchValue({logicalName: 'active', valueType: 'BOOLEAN', value: 'false'});
+        fixture.detectChanges();
+        const controls = Array.from(root.querySelectorAll<HTMLElement>('.constant-columns input, .constant-columns select'));
+        expect(new Set(controls.map(control => control.id)).size).toBe(controls.length);
+        expect(component.constants.value()).toEqual([{logicalColumnId: 99, logicalName: 'origin', value: 'CRM'},
+            {logicalColumnId: null, logicalName: 'active', value: false}]);
+        root.querySelector<HTMLButtonElement>('[aria-label="Remove constant 1"]').click();
+        fixture.detectChanges();
+        expect(root.querySelectorAll('.constant-row').length).toBe(1);
+        expect(root.querySelector<HTMLInputElement>('[aria-label="Target name for constant 1"]').value).toBe('active');
+        expect(root.querySelector<HTMLSelectElement>('[aria-label="Value for constant 1"]').value).toBe('false');
+        expect(component.constants.fields.at(0)).toBe(second);
+        const constants = [{logicalColumnId: 100, logicalName: 'active', value: false}];
+        mappings.update.and.returnValue(of({...detail, revision: 'saved-constants', constants}));
+        component.save();
+        expect(mappings.update.calls.mostRecent().args[0].constants).toEqual([{logicalColumnId: null, logicalName: 'active', value: false}]);
+        expect(component.constants.value()).toEqual(constants);
+        expect(component.dirty).toBeFalse();
+    });
+
     function loadConversionField() {
-        detail.availableRules = [{type: 'REL_COPY_COLUMN', label: 'Copy'}, {type: 'REL_CONVERT_COLUMN', label: 'Convert'}];
+        detail.availableRules = [{type: 'REL_COPY_COLUMN', label: 'Copy', supportedTargetTypes: [], supportedDefaultTypes: [], supportedConstantTypes: []}, {type: 'REL_CONVERT_COLUMN', label: 'Convert', supportedTargetTypes: ['VARCHAR', 'INTEGER', 'DECIMAL'], supportedDefaultTypes: [], supportedConstantTypes: []}];
         detail.columns[0] = {...detail.columns[0], type: 'VARCHAR', typeDisplay: 'VARCHAR(40)', precision: 40,
             targetTypeOptions: ['VARCHAR', 'INTEGER', 'DECIMAL'], physicalReferences: [{
                 allocationId: 60, physicalEntityId: 70, physicalColumnId: 101, physicalName: 'source_id', physicalPosition: 0,
@@ -98,6 +214,235 @@ describe('MappingEditorComponent', () => {
         detail.rules.forEach(rule => rule.type = 'REL_CONVERT_COLUMN');
         loadConversionField();
     }
+
+    function loadConstant(value?: string | number | boolean | null) {
+        detail.availableRules.push({type: 'REL_CONSTANT_COLUMN', label: 'Constant', supportedTargetTypes: [],
+            supportedDefaultTypes: [], supportedConstantTypes: ['STRING', 'NUMBER', 'BOOLEAN', 'NULL']});
+        detail.constants = value === undefined ? [] : [{logicalColumnId: 99, logicalName: 'origin', value}];
+        route.paramMap.next(convertToParamMap({adapterId: '7', mappingId: '31'}));
+        if (value === undefined) { component.constants.add(); }
+        fixture.detectChanges();
+    }
+
+    it('suppresses tooltips for empty required source names and shows nonempty local errors without waiting for blur', fakeAsync(() => {
+        const root: HTMLElement = fixture.nativeElement;
+        const input = root.querySelector<HTMLInputElement>('#column-101');
+        input.value = '';
+        input.dispatchEvent(new Event('input'));
+        input.dispatchEvent(new Event('blur'));
+        fixture.detectChanges();
+        expect(input.classList.contains('is-invalid')).toBeTrue();
+        expect(tooltipFor('#column-101').tooltip).toBeNull();
+        expect(component.canSave).toBeFalse();
+        component.saveError = {code: 'VALIDATION', message: 'Invalid name', fieldErrors: {'columns.101.logicalName': 'Name is required.'}};
+        fixture.detectChanges();
+        expect(tooltipFor('#column-101').tooltip).toBeNull();
+        input.value = 'invalid name';
+        input.dispatchEvent(new Event('input'));
+        component.columns.at(0).get('logicalName').markAsUntouched();
+        fixture.detectChanges();
+        expect(tooltipFor('#column-101').tooltip).toContain('Enter a valid identifier');
+        expect(getComputedStyle(input).backgroundImage).toBe('none');
+        input.dispatchEvent(new Event('mouseenter'));
+        tick(20);
+        fixture.detectChanges();
+        const popup = document.body.querySelector<HTMLElement>('[role="tooltip"]');
+        expect(popup.textContent).toContain('Enter a valid identifier');
+        expect(root.contains(popup)).toBeFalse();
+        expect(input.getAttribute('aria-describedby')).toBe(popup.id);
+        input.dispatchEvent(new Event('mouseleave'));
+        tick(200);
+        expect(document.body.querySelector('[role="tooltip"]')).toBeNull();
+        input.value = 'customer_id';
+        input.dispatchEvent(new Event('input'));
+        fixture.detectChanges();
+        expect(input.classList.contains('is-invalid')).toBeFalse();
+        expect(tooltipFor('#column-101').tooltip).toBeNull();
+        expect(root.querySelector('.rules-section .invalid-feedback')).toBeNull();
+    }));
+
+    it('keeps constant requirements silent and requires an explicit scalar type and boolean choice', () => {
+        loadConstant();
+        const root: HTMLElement = fixture.nativeElement;
+        const row = component.constants.fields.at(0);
+        row.markAllAsTouched();
+        fixture.detectChanges();
+        for (const selector of ['[aria-label="Target name for constant 1"]', '[aria-label="Type for constant 1"]', '[aria-label="Value for constant 1"]']) {
+            expect(root.querySelector(selector).classList.contains('is-invalid')).toBeTrue();
+            expect(tooltipFor(selector).tooltip).toBeNull();
+        }
+        expect(component.canSave).toBeFalse();
+        expect(root.querySelector('.rules-section c-form-feedback')).toBeNull();
+        expect(getComputedStyle(root.querySelector('[aria-label="Type for constant 1"]'))
+            .getPropertyValue('--cui-form-select-bg-icon').trim()).toBe('none');
+        row.controls.logicalName.setValue('origin');
+        const type = root.querySelector<HTMLSelectElement>('[aria-label="Type for constant 1"]');
+        type.value = 'BOOLEAN';
+        type.dispatchEvent(new Event('change'));
+        fixture.detectChanges();
+        const boolean = root.querySelector<HTMLSelectElement>('[aria-label="Value for constant 1"]');
+        expect(boolean.selectedOptions[0].text).toBe('Select a value');
+        expect(boolean.getAttribute('aria-required')).toBe('true');
+        expect(type.getAttribute('aria-required')).toBe('true');
+        expect(tooltipFor('[aria-label="Value for constant 1"]').tooltip).toBeNull();
+        boolean.value = 'false';
+        boolean.dispatchEvent(new Event('change'));
+        expect(component.constants.value()[0].value).toBeFalse();
+        expect(component.canSave).toBeTrue();
+        type.value = 'NULL';
+        type.dispatchEvent(new Event('change'));
+        fixture.detectChanges();
+        const nullValue = root.querySelector<HTMLInputElement>('[aria-label="Value for constant 1"]');
+        expect(nullValue.disabled).toBeTrue();
+        expect(nullValue.value).toBe('null');
+        expect(component.constants.value()[0].value).toBeNull();
+        expect(component.canSave).toBeTrue();
+    });
+
+    it('opens constant error tooltips after blur on hover and keyboard focus and removes them on correction', fakeAsync(() => {
+        loadConstant(42);
+        const root: HTMLElement = fixture.nativeElement;
+        const input = root.querySelector<HTMLInputElement>('[aria-label="Value for constant 1"]');
+        const tooltip = tooltipFor('[aria-label="Value for constant 1"]');
+        input.value = 'invalid';
+        input.dispatchEvent(new Event('input'));
+        fixture.detectChanges();
+        expect(input.classList.contains('is-invalid')).toBeTrue();
+        expect(tooltip.tooltip).toBeNull();
+        input.dispatchEvent(new Event('blur'));
+        fixture.detectChanges();
+        expect(tooltip.tooltip).toContain('matching the selected type');
+        input.dispatchEvent(new Event('mouseenter'));
+        tick(20);
+        fixture.detectChanges();
+        expect(document.body.querySelector('[role="tooltip"]').textContent).toContain('matching the selected type');
+        input.dispatchEvent(new Event('mouseleave'));
+        tick(200);
+        expect(document.body.querySelector('[role="tooltip"]')).toBeNull();
+        input.focus({preventScroll: true});
+        tick(20);
+        fixture.detectChanges();
+        expect(input.getAttribute('aria-describedby')).toBe(document.body.querySelector('[role="tooltip"]').id);
+        input.value = '0';
+        input.dispatchEvent(new Event('input'));
+        fixture.detectChanges();
+        tick(200);
+        expect(input.classList.contains('is-invalid')).toBeFalse();
+        expect(tooltip.tooltip).toBeNull();
+        expect(document.body.querySelector('[role="tooltip"]')).toBeNull();
+        expect(input.hasAttribute('aria-describedby')).toBeFalse();
+        expect(component.constants.value()[0].value).toBe(0);
+        input.blur();
+        tick(200);
+    }));
+
+    it('shows nonempty server constant errors before blur and puts row and section errors on their controls', () => {
+        loadConstant('CRM');
+        component.saveError = {code: 'VALIDATION', message: 'Invalid constants', fieldErrors: {'constants.0.value': 'Rejected constant',
+            'constants.0': 'Rejected rule', constants: 'Too many rules'}};
+        fixture.detectChanges();
+        expect(component.constants.fields.at(0).controls.value.touched).toBeFalse();
+        expect(tooltipFor('[aria-label="Value for constant 1"]').tooltip).toBe('Rejected constant');
+        expect(tooltipFor('.constant-row').tooltip).toBe('Rejected rule');
+        expect(tooltipFor('.rules-heading-actions button').tooltip).toBe('Too many rules');
+        expect(fixture.nativeElement.querySelector('.constant-row').classList.contains('is-invalid')).toBeTrue();
+        expect(fixture.nativeElement.querySelector('.constant-row').getAttribute('tabindex')).toBe('0');
+        component.constants.fields.at(0).controls.value.setValue('');
+        component.saveError = {code: 'VALIDATION', message: 'Missing value', fieldErrors: {'constants.0.value': 'Value is required'}};
+        fixture.detectChanges();
+        expect(tooltipFor('[aria-label="Value for constant 1"]').tooltip).toBeNull();
+        expect(component.canSave).toBeFalse();
+        expect(fixture.nativeElement.querySelector('.rules-section c-form-feedback')).toBeNull();
+    });
+
+    it('clears all rule errors when either kind of rule changes while preserving metadata errors and revision conflicts', () => {
+        loadConstant('CRM');
+        const error = {code: 'VALIDATION', message: 'Invalid rules', fieldErrors: {logicalTableName: 'Keep this name error',
+            'columns.101': 'Source rule error', 'columns.102.logicalName': 'Source name error', 'constants.0.value': 'Constant error'}};
+        component.saveError = error;
+        component.columns.at(0).get('logicalName').setValue('customer_id');
+        expect(component.saveError.fieldErrors).toEqual({logicalTableName: 'Keep this name error'});
+        component.saveError = error;
+        component.constants.fields.at(0).controls.value.setValue('ERP');
+        expect(component.saveError.fieldErrors).toEqual({logicalTableName: 'Keep this name error'});
+        const revision = {...error, code: 'REVISION'};
+        component.saveError = revision;
+        component.conflict = true;
+        component.columns.at(0).get('logicalName').setValue('another_id');
+        component.constants.fields.at(0).controls.value.setValue('Other');
+        expect(component.saveError).toBe(revision);
+        expect(component.canSave).toBeFalse();
+    });
+
+    it('requires a conversion target and displays parameter errors without inline feedback', () => {
+        loadConversionField();
+        const root: HTMLElement = fixture.nativeElement;
+        const row = component.columns.at(0);
+        row.get('ruleType').setValue('REL_CONVERT_COLUMN');
+        fixture.detectChanges();
+        const type = root.querySelector<HTMLSelectElement>('[aria-label="Target type for id"]');
+        expect(type.selectedOptions[0].text).toBe('Select type');
+        expect(type.classList.contains('is-invalid')).toBeTrue();
+        expect(tooltipFor('[aria-label="Target type for id"]').tooltip).toBeNull();
+        expect(component.canSave).toBeFalse();
+        row.get('targetType').setValue('ANY');
+        fixture.detectChanges();
+        expect(tooltipFor('[aria-label="Target type for id"]').tooltip).toContain('Choose a supported target type');
+        row.get('targetType').setValue('DECIMAL');
+        expect(row.get('targetPrecision').value).toBeNull();
+        expect(row.get('targetScale').value).toBeNull();
+        row.get('targetPrecision').setValue(2);
+        row.get('targetScale').setValue(3);
+        fixture.detectChanges();
+        expect(root.querySelector('#target-scale-101').classList.contains('is-invalid')).toBeTrue();
+        expect(tooltipFor('#target-scale-101').tooltip).toContain('Enter a decimal scale');
+        expect(root.querySelector('#target-precision-101').classList.contains('is-invalid')).toBeFalse();
+        expect(component.canSave).toBeFalse();
+        row.get('targetPrecision').setValue(65);
+        fixture.detectChanges();
+        expect(tooltipFor('#target-precision-101').tooltip).toContain('Enter a valid precision');
+        row.get('targetType').setValue('INTEGER');
+        expect(row.get('targetPrecision').value).toBeNull();
+        expect(row.get('targetScale').value).toBeNull();
+        expect(component.canSave).toBeTrue();
+        fixture.detectChanges();
+        expect(root.querySelector('.rules-section c-form-feedback')).toBeNull();
+        row.get('ruleType').setValue('REL_COPY_COLUMN');
+        expect(row.get('targetType').value).toBe('VARCHAR');
+        expect(row.get('targetPrecision').value).toBe(40);
+        expect(row.get('targetType').disabled).toBeTrue();
+    });
+
+    it('keeps constant form rows stable across validation and scalar type changes without horizontal scrolling', () => {
+        loadConstant(42);
+        const root: HTMLElement = fixture.nativeElement;
+        const row = component.constants.fields.at(0);
+        const constant = root.querySelector('.constant-row');
+        for (const width of [1200, 800, 500]) {
+            root.style.width = width + 'px';
+            fixture.detectChanges();
+            const height = constant.getBoundingClientRect().height;
+            const widths = Array.from(constant.querySelectorAll('.constant-field'), field => field.getBoundingClientRect().width);
+            for (const type of ['STRING', 'NUMBER', 'BOOLEAN', 'NULL'] as const) {
+                row.controls.valueType.setValue(type);
+                component.constants.changeType(0);
+                row.controls.logicalName.setValue('');
+                fixture.detectChanges();
+                row.markAllAsTouched();
+                fixture.detectChanges();
+                expect(Array.from(constant.querySelectorAll('.constant-field'), field => field.getBoundingClientRect().width)).toEqual(widths);
+                expect(Math.abs(constant.getBoundingClientRect().height - height)).toBeLessThan(1);
+                row.patchValue({logicalName: 'origin', value: type === 'NUMBER' ? 'invalid' : type === 'BOOLEAN' ? 'false' : 'CRM'});
+                fixture.detectChanges();
+                expect(Math.abs(constant.getBoundingClientRect().height - height)).toBeLessThan(1);
+                const input = root.querySelector<HTMLInputElement>('[aria-label="Target name for constant 1"]');
+                expect(getComputedStyle(input).backgroundImage).toBe('none');
+                expect(root.querySelector('.rules-section c-form-feedback')).toBeNull();
+                const section = root.querySelector<HTMLElement>('.constant-columns');
+                expect(section.scrollWidth).toBeLessThanOrEqual(section.clientWidth + 1);
+            }
+        }
+    });
 
     it('rechecks and shows a spinner only for the changed Convert field', fakeAsync(() => {
         mappings.validateConversions.and.callFake(request => of({columns: request.columns.map(column => ({
@@ -173,7 +518,7 @@ describe('MappingEditorComponent', () => {
             expectedRevision: 'original', columns: [{logicalColumnId: 101, logicalName: 'id', included: true,
                 ruleType: 'REL_CONVERT_COLUMN', targetType: 'INTEGER'}]});
         const headers = Array.from(fixture.nativeElement.querySelectorAll('thead tr:last-child th')).map((header: HTMLElement) => header.textContent.trim());
-        expect(headers.slice(-3)).toEqual(['Type', 'Check', 'Nullable']);
+        expect(headers.slice(-4)).toEqual(['Name', 'Type', 'Check', 'Nullable']);
         const errorIcon: HTMLButtonElement = fixture.nativeElement.querySelector('.conversion-error');
         errorIcon.dispatchEvent(new Event('mouseenter'));
         tick();
@@ -199,6 +544,7 @@ describe('MappingEditorComponent', () => {
         loadConversionField();
         const row = component.columns.at(0);
         row.get('ruleType').setValue('REL_CONVERT_COLUMN');
+        row.get('targetType').setValue('VARCHAR');
         tick(300);
         row.get('targetType').setValue('DECIMAL');
         expect(stale.observers.length).toBe(0);
@@ -229,6 +575,7 @@ describe('MappingEditorComponent', () => {
         mappings.validateConversions.and.returnValue(throwError(() => ({status: 0})));
         loadConversionField();
         component.columns.at(0).get('ruleType').setValue('REL_CONVERT_COLUMN');
+        component.columns.at(0).get('targetType').setValue('VARCHAR');
         tick(300);
         fixture.detectChanges();
         expect(component.conversionChecks[101].status).toBe('unavailable');
@@ -250,6 +597,7 @@ describe('MappingEditorComponent', () => {
             mappings.validateConversions.and.returnValue(of(response as any));
             loadConversionField();
             component.columns.at(0).get('ruleType').setValue('REL_CONVERT_COLUMN');
+            component.columns.at(0).get('targetType').setValue('VARCHAR');
             tick(300);
             fixture.detectChanges();
             expect(component.conversionChecks[101].status).toBe('unavailable');
@@ -499,7 +847,7 @@ describe('MappingEditorComponent', () => {
         component.columns.at(0).get('included').setValue(false);
         fixture.detectChanges();
         expect(component.canSave).toBeFalse();
-        expect(fixture.nativeElement.textContent).toContain('The included source fields must match all existing target columns');
+        expect(tooltipFor('.include-all').tooltip).toContain('The included source fields must match all existing target columns');
         component.columns.at(0).get('included').setValue(true);
         expect(component.canSave).toBeTrue();
         mappings.create.and.returnValue(of({...detail, mappingId: 32}));
@@ -760,7 +1108,8 @@ describe('MappingEditorComponent', () => {
         fixture.detectChanges();
         expect(fixture.nativeElement.querySelector('#mapping-name-error').textContent).toContain('Server name guidance');
         expect(fixture.nativeElement.querySelector('#table-name-error').textContent).toContain('Server identifier guidance');
-        expect(fixture.nativeElement.querySelector('#column-error-101').textContent).toContain('Server identifier guidance');
+        expect(tooltipFor('#column-101').tooltip).toContain('Server identifier guidance');
+        expect(fixture.nativeElement.querySelector('.rules-section c-form-feedback')).toBeNull();
     });
 
     it('rejects duplicate column names using namespace case rules', () => {
@@ -819,14 +1168,16 @@ describe('MappingEditorComponent', () => {
         expect(component.form.get('logicalTableName').hasError('duplicateEntityName')).toBeTrue();
     });
 
-    it('shows and clears table and column validation errors inline without a status alert', () => {
+    it('keeps table feedback inline and shows column errors in rule tooltips without a status alert', () => {
         component.form.get('logicalTableName').setValue('draft_table');
         mappings.update.and.returnValue(throwError(() => ({status: 400, error: {code: 'VALIDATION', message: 'Correct fields',
             fieldErrors: {logicalTableName: 'An entity with this name already exists in the namespace.', 'columns.101': 'Server column feedback'}}})));
         component.save();
         fixture.detectChanges();
         expect(component.canSave).toBeFalse();
-        expect(fixture.nativeElement.querySelector('#column-error-101').tagName).toBe('C-FORM-FEEDBACK');
+        expect(tooltipFor('.rules-table tbody .rule-label').tooltip).toBe('Server column feedback');
+        expect(fixture.nativeElement.querySelector('.rules-section c-form-feedback')).toBeNull();
+        expect(fixture.nativeElement.querySelector('#table-name-error').textContent).toContain('An entity with this name already exists');
         expect(fixture.nativeElement.querySelector('[role="alert"]')).toBeNull();
         component.form.get('logicalTableName').setValue('corrected_table');
         expect(component.saveError.fieldErrors.logicalTableName).toBeUndefined();
@@ -836,10 +1187,10 @@ describe('MappingEditorComponent', () => {
         expect(component.canSave).toBeTrue();
         component.columns.at(0).get('logicalName').setValue('NAME');
         fixture.detectChanges();
-        expect(fixture.nativeElement.querySelector('#column-error-101').textContent).toContain('Logical column names must be unique.');
+        expect(tooltipFor('#column-101').tooltip).toContain('Logical column names must be unique.');
         component.columns.at(0).get('logicalName').setValue('corrected_id');
         fixture.detectChanges();
-        expect(fixture.nativeElement.querySelector('#column-error-101')).toBeNull();
+        expect(tooltipFor('#column-101').tooltip).toBeNull();
         expect(component.columns.at(1).get('logicalName').valid).toBeTrue();
     });
 
@@ -1296,7 +1647,8 @@ describe('MappingEditorComponent', () => {
         expect(component.includedCount).toBe(0);
         expect(component.columns.hasError('noIncludedFields')).toBeTrue();
         expect(component.canSave).toBeFalse();
-        expect(fixture.nativeElement.textContent).toContain('Include at least one field');
+        expect(tooltipFor('.include-all').tooltip).toContain('Include at least one field');
+        expect(fixture.nativeElement.querySelector('.rules-section c-form-feedback')).toBeNull();
         component.setAllIncluded(true);
         expect(component.canSave).toBeFalse();
         expect(component.columns.hasError('noIncludedFields')).toBeFalse();
@@ -1306,7 +1658,7 @@ describe('MappingEditorComponent', () => {
     });
 
     it('shows the retained conversion disabled when its column is excluded and after reloading', async () => {
-        detail.availableRules.push({type: 'REL_CONVERT_COLUMN', label: 'Convert'});
+        detail.availableRules.push({type: 'REL_CONVERT_COLUMN', label: 'Convert', supportedTargetTypes: ['VARCHAR', 'INTEGER', 'DECIMAL'], supportedDefaultTypes: [], supportedConstantTypes: []});
         detail.rules[1].type = 'REL_CONVERT_COLUMN';
         detail.columns[1] = {...detail.columns[1], type: 'DECIMAL', typeDisplay: 'DECIMAL(10, 2)', precision: 10, scale: 2,
             targetTypeOptions: ['VARCHAR', 'DECIMAL'],
@@ -1413,6 +1765,9 @@ describe('MappingEditorComponent', () => {
         expect(Array.from(root.querySelectorAll('.rules-table thead tr:nth-child(2) th'), header => header.textContent.trim())).toEqual([
             'Inc.', 'PK', 'Name', 'Type', 'Nullable', 'Rule', 'Name', 'Type', 'Check', 'Nullable'
         ]);
+        expect(root.querySelector('.rules-table tbody .source-name').textContent.trim()).toBe('');
+        expect(root.querySelector('.rules-table tbody .source-cell.type-cell').textContent.trim()).toBe('');
+        expect(root.querySelector('.rules-table tbody .source-cell.nullable-column').textContent.trim()).toBe('');
         expect(root.textContent).not.toContain('Choose the fields to include and edit their target names.');
         expect(root.textContent).not.toContain('Type conversion and nullable editing are not available yet.');
         expect(root.textContent).not.toContain('Saving updates the fields and names available in queries.');
@@ -1426,7 +1781,7 @@ describe('MappingEditorComponent', () => {
         route.snapshot.data = {create: true};
         const draft = {
             ...detail, mappingId: -1, mappingName: 'Converted import', logicalTableName: 'converted', revision: 'draft',
-            availableRules: [...detail.availableRules, {type: 'REL_CONVERT_COLUMN', label: 'Convert source value'}],
+            availableRules: [...detail.availableRules, {type: 'REL_CONVERT_COLUMN', label: 'Convert source value', supportedTargetTypes: ['VARCHAR', 'INTEGER', 'DECIMAL'], supportedDefaultTypes: [], supportedConstantTypes: []}],
             columns: [{...detail.columns[0], physicalReferences: [{allocationId: 60, physicalEntityId: 70, physicalColumnId: 101,
                 physicalName: 'id', physicalPosition: 1, typeDisplay: 'BIGINT', nullable: false, primary: true}]},
                 {...detail.columns[1], type: 'VARCHAR', targetTypeOptions: ['VARCHAR', 'INTEGER']}]
@@ -1463,7 +1818,7 @@ describe('MappingEditorComponent', () => {
     });
 
     it('restores source type parameters on Copy and keeps a nullability-only edit on reload', () => {
-        detail.availableRules.push({type: 'REL_CONVERT_COLUMN', label: 'Convert'});
+        detail.availableRules.push({type: 'REL_CONVERT_COLUMN', label: 'Convert', supportedTargetTypes: ['VARCHAR', 'INTEGER', 'DECIMAL'], supportedDefaultTypes: [], supportedConstantTypes: []});
         detail.rules[1].type = 'REL_CONVERT_COLUMN';
         detail.columns[1] = {...detail.columns[1], type: 'DECIMAL', typeDisplay: 'DECIMAL(10, 2)', precision: 10, scale: 2,
             targetTypeOptions: ['DECIMAL', 'VARCHAR'],
@@ -1503,7 +1858,7 @@ describe('MappingEditorComponent', () => {
     });
 
     it('edits a saved target and verifies type parameters after a lost response', () => {
-        detail.availableRules.push({type: 'REL_CONVERT_COLUMN', label: 'Convert'});
+        detail.availableRules.push({type: 'REL_CONVERT_COLUMN', label: 'Convert', supportedTargetTypes: ['VARCHAR', 'INTEGER', 'DECIMAL'], supportedDefaultTypes: [], supportedConstantTypes: []});
         detail.columns[1] = {...detail.columns[1], type: 'VARCHAR', precision: 40, targetTypeOptions: ['VARCHAR', 'DECIMAL'],
             physicalReferences: [{allocationId: 60, physicalEntityId: 70, physicalColumnId: 102, physicalName: 'name',
                 physicalPosition: 2, typeDisplay: 'VARCHAR(40)', type: 'VARCHAR', precision: 40, nullable: true}]};
@@ -1529,7 +1884,7 @@ describe('MappingEditorComponent', () => {
         expect(component.saveError.code).toBe('SAVE_UNCONFIRMED');
     });
 
-    it('spans each target over its physical sources when validation wraps', () => {
+    it('spans each target over its physical sources without inline validation changing the layout', () => {
         detail.columns[0].physicalReferences = [60, 61].map(allocationId => ({
             allocationId, physicalEntityId: 70, physicalColumnId: 101, physicalName: 'source_scores_' + allocationId,
             physicalPosition: 4, typeDisplay: 'SMALLINT ARRAY(8,2) NOT NULL', nullable: false, primary: allocationId === 60
@@ -1544,7 +1899,8 @@ describe('MappingEditorComponent', () => {
         expect(keyCells[1].querySelector('.icon-key')).toBeNull();
         expect(groups[0].querySelectorAll('.target-name').length).toBe(1);
         expect(groups[0].querySelector<HTMLTableCellElement>('.target-name').rowSpan).toBe(2);
-        expect(groups[0].querySelector('c-form-feedback')).not.toBeNull();
+        expect(groups[0].querySelector('c-form-feedback')).toBeNull();
+        expect(tooltipFor('#column-101').tooltip).toContain('Enter a valid identifier');
         const assertAlignment = () => {
             groups.forEach(group => {
                 const sourceBounds = group.getBoundingClientRect();

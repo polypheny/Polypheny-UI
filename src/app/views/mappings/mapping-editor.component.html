@@ -91,9 +91,16 @@
                         </div>
 
                         <section class="rules-section" aria-labelledby="mapping-rules-heading">
-                            <div class="section-heading"><h2 id="mapping-rules-heading" class="mb-0">Mapping Rules</h2><span class="text-muted">{{ includedCount }} of {{ detail.columns.length }} fields included</span></div>
+                            <div class="section-heading">
+                                <h2 id="mapping-rules-heading" class="mb-0">Mapping Rules</h2>
+                                <div class="rules-heading-actions">
+                                    <span class="text-muted">{{ includedCount }} of {{ detail.columns.length }} source fields included</span>
+                                    <button *ngIf="canAddConstant" cButton color="light" size="sm" type="button" (click)="constants.add()"
+                                            [tooltip]="rulesError()" container="body" placement="top" triggers="mouseenter:mouseleave focusin:focusout">+ Add constant column</button>
+                                </div>
+                            </div>
                             <div class="table-responsive">
-                                <table cTable hover="true" striped="true" class="rules-table" formArrayName="columns" aria-labelledby="mapping-rules-heading">
+                                <table cTable hover="true" striped="true" class="rules-table" aria-labelledby="mapping-rules-heading">
                                     <colgroup>
                                         <col class="include-column">
                                         <col class="source-key">
@@ -117,7 +124,7 @@
                                             <th scope="colgroup" colspan="4"><h5 class="mapping-section-title mb-0">Target Fields</h5></th>
                                         </tr>
                                         <tr>
-                                            <th scope="col" class="include-column"><label class="include-all"><input cFormCheckInput type="checkbox" [checked]="includedCount === detail.columns.length" [indeterminate]="includedCount > 0 && includedCount < detail.columns.length" [disabled]="!canEdit || schemaLocked" (change)="setAllIncluded($event.target.checked)" aria-label="Include all fields"> Inc.</label></th>
+                                            <th scope="col" class="include-column"><label class="include-all" tabindex="0" [tooltip]="rulesError()" container="body" placement="top" triggers="mouseenter:mouseleave focusin:focusout"><input cFormCheckInput type="checkbox" [checked]="includedCount === detail.columns.length" [indeterminate]="includedCount > 0 && includedCount < detail.columns.length" [disabled]="!canEdit || schemaLocked" (change)="setAllIncluded($event.target.checked)" aria-label="Include all fields"> Inc.</label></th>
                                             <th scope="col" class="source-key" title="Primary key">PK</th>
                                             <th scope="col" class="source-name">Name</th>
                                             <th scope="col" class="source-type">Type</th>
@@ -131,6 +138,7 @@
                                             <th scope="col" class="nullable-column">Nullable</th>
                                         </tr>
                                     </thead>
+                                    <ng-container formArrayName="columns">
                                     <tbody *ngFor="let column of detail.columns; let i = index" [formGroupName]="i" [class.alternate]="i % 2 === 0"
                                            [class.excluded]="!columns.at(i).get('included').value">
                                         <tr *ngFor="let physical of column.physicalReferences.length ? column.physicalReferences : [null]; let firstSource = first">
@@ -139,60 +147,62 @@
                                                 <i *ngIf="physical?.primary" class="icon-key" role="img" aria-label="Primary key" title="Primary key"></i>
                                             </td>
                                             <td class="source-cell source-name">
-                                                {{ physical?.physicalName || '—' }}
+                                                {{ physical?.physicalName }}
                                                 <small *ngIf="column.physicalReferences.length > 1" class="text-muted d-block">Allocation {{ physical.allocationId }}</small>
                                             </td>
                                             <td class="source-cell type-cell">{{ sourceTypeDisplay(physical?.typeDisplay) }}</td>
                                             <td class="source-cell nullable-column">
-                                                <input *ngIf="physical?.nullable != null; else unknownNullable" cFormCheckInput type="checkbox" [checked]="physical.nullable" disabled [attr.aria-label]="'Source nullable ' + physical.physicalName">
-                                                <ng-template #unknownNullable><span class="text-muted" title="Source nullability is not available">—</span></ng-template>
+                                                <input *ngIf="physical?.nullable != null" cFormCheckInput type="checkbox" [checked]="physical.nullable" disabled [attr.aria-label]="'Source nullable ' + physical.physicalName">
                                             </td>
                                             <td *ngIf="firstSource" class="rule-cell" [attr.rowspan]="column.physicalReferences.length || 1">
                                                 <select *ngIf="canSelectRule(column); else ruleDisplay" cSelect
-                                                        formControlName="ruleType" [attr.aria-label]="'Rule for ' + column.logicalName">
+                                                        formControlName="ruleType" [attr.aria-label]="'Rule for ' + column.logicalName"
+                                                        [class.is-invalid]="columnError(i, 'ruleType') || columnError(i, '')"
+                                                        [tooltip]="columnTooltipError(i, 'ruleType') || columnError(i, '')" container="body" placement="top" triggers="mouseenter:mouseleave focusin:focusout">
                                                     <option *ngFor="let rule of ruleOptions" [value]="rule.type">{{ rule.label }}</option>
                                                 </select>
-                                                <ng-template #ruleDisplay><span class="rule-label">{{ ruleLabel(i) }}</span></ng-template>
+                                                <ng-template #ruleDisplay><span class="rule-label" [class.is-invalid]="columnError(i, '')" [attr.tabindex]="columnError(i, '') ? 0 : null"
+                                                        [tooltip]="columnError(i, '')" container="body" placement="top" triggers="mouseenter:mouseleave focusin:focusout">{{ ruleLabel(i) }}</span></ng-template>
                                             </td>
                                             <td *ngIf="firstSource" class="target-name" [attr.rowspan]="column.physicalReferences.length || 1">
                                                 <label class="visually-hidden" [for]="'column-' + column.logicalColumnId">Target name for {{ column.logicalName }}</label>
                                                 <select *ngIf="fixedTarget && isCreate" cSelect formControlName="logicalName" [id]="'column-' + column.logicalColumnId"
-                                                        [class.is-invalid]="fieldError(columns.at(i).get('logicalName'), 'columns.' + column.logicalColumnId)">
+                                                        [class.is-invalid]="columnError(i, 'logicalName')"
+                                                        [tooltip]="columnTooltipError(i, 'logicalName')" container="body" placement="top" triggers="mouseenter:mouseleave focusin:focusout">
                                                     <option *ngFor="let target of detail.targetColumns" [value]="target.logicalName">{{ target.logicalName }}</option>
                                                 </select>
                                                 <input *ngIf="!fixedTarget || !isCreate" cFormControl [id]="'column-' + column.logicalColumnId" formControlName="logicalName"
-                                                       [class.is-invalid]="fieldError(columns.at(i).get('logicalName'), 'columns.' + column.logicalColumnId)"
-                                                       [attr.aria-describedby]="'column-error-' + column.logicalColumnId">
-                                                <c-form-feedback [valid]="false" [id]="'column-error-' + column.logicalColumnId" *ngIf="fieldError(columns.at(i).get('logicalName'), 'columns.' + column.logicalColumnId) as message">
-                                                    {{ message }}
-                                                </c-form-feedback>
+                                                       [class.is-invalid]="columnError(i, 'logicalName')"
+                                                       [tooltip]="columnTooltipError(i, 'logicalName')" container="body" placement="top" triggers="mouseenter:mouseleave focusin:focusout">
                                             </td>
                                             <td *ngIf="firstSource" class="target-type type-cell" [attr.rowspan]="column.physicalReferences.length || 1">
                                                 <select *ngIf="canConfigureTarget(column); else targetTypeDisplay" cSelect
-                                                        formControlName="targetType" [attr.aria-label]="'Target type for ' + column.logicalName">
+                                                        formControlName="targetType" [attr.aria-label]="'Target type for ' + column.logicalName"
+                                                        [class.is-invalid]="columnError(i, 'targetType')"
+                                                        [tooltip]="columnTooltipError(i, 'targetType')" container="body" placement="top" triggers="mouseenter:mouseleave focusin:focusout">
+                                                    <option [ngValue]="null" disabled hidden>Select type</option>
                                                     <option *ngFor="let type of column.targetTypeOptions" [value]="type">{{ targetTypeOptionLabel(column, i, type) }}</option>
                                                 </select>
-                                                <ng-template #targetTypeDisplay>{{ targetColumn(i)?.typeDisplay || '—' }}</ng-template>
+                                                <ng-template #targetTypeDisplay>{{ targetColumn(i)?.typeDisplay }}</ng-template>
                                                 <ng-container *ngIf="columns.at(i).get('targetType').enabled && typeParameters(i) as parameters">
                                                     <label [for]="'target-precision-' + column.logicalColumnId">{{ columns.at(i).get('targetType').value === 'DECIMAL' ? 'Precision' : 'Length' }}</label>
                                                     <input cFormControl type="number" formControlName="targetPrecision" step="1"
                                                            [id]="'target-precision-' + column.logicalColumnId" [min]="parameters.minPrecision" [max]="parameters.maxPrecision"
-                                                           [attr.placeholder]="parameters.defaultPrecision">
+                                                           [attr.placeholder]="parameters.defaultPrecision" [class.is-invalid]="columnError(i, 'targetPrecision')"
+                                                           [tooltip]="columnTooltipError(i, 'targetPrecision')" container="body" placement="top" triggers="mouseenter:mouseleave focusin:focusout">
                                                     <ng-container *ngIf="parameters.maxScale != null">
                                                         <label [for]="'target-scale-' + column.logicalColumnId">Scale</label>
                                                         <input cFormControl type="number" formControlName="targetScale" step="1" min="0" [max]="parameters.maxScale"
-                                                               [id]="'target-scale-' + column.logicalColumnId" [attr.placeholder]="parameters.defaultScale">
+                                                               [id]="'target-scale-' + column.logicalColumnId" [attr.placeholder]="parameters.defaultScale" [class.is-invalid]="columnError(i, 'targetScale')"
+                                                               [tooltip]="columnTooltipError(i, 'targetScale')" container="body" placement="top" triggers="mouseenter:mouseleave focusin:focusout">
                                                     </ng-container>
-                                                    <c-form-feedback [valid]="false" class="d-block" *ngIf="columns.at(i).hasError('typeParameters')">
-                                                        Enter valid type parameters.
-                                                    </c-form-feedback>
                                                 </ng-container>
                                             </td>
                                             <td *ngIf="firstSource" class="check-column" [attr.rowspan]="column.physicalReferences.length || 1" aria-live="polite">
                                                 <ng-container *ngIf="conversionChecks[column.logicalColumnId] as check">
                                                     <c-spinner *ngIf="check.status === 'checking'" size="sm" role="status" aria-label="Checking data conversion"></c-spinner>
                                                     <span *ngIf="check.status === 'passed'" class="text-success" role="img" aria-label="No conversion errors found in the sample" [title]="'No conversion errors found in ' + check.result.checkedRecords + ' sampled records'"><i class="fa fa-check" aria-hidden="true"></i></span>
-                                                    <span *ngIf="check.status === 'empty'" class="text-muted" title="The source contains no records to check" aria-label="The source contains no records to check">—</span>
+                                                    <span *ngIf="check.status === 'empty'" class="visually-hidden" role="status">The source contains no records to check</span>
                                                     <button *ngIf="check.status === 'failed' || check.status === 'unavailable'" type="button" class="conversion-error bg-transparent border-0 p-1"
                                                             [class.text-danger]="check.status === 'failed'" [class.text-warning]="check.status === 'unavailable'"
                                                             [attr.aria-label]="(check.status === 'failed' ? 'Conversion error for ' : 'Conversion check unavailable for ') + columns.at(i).get('logicalName').value + ': ' + conversionErrorMessage(check)"
@@ -203,18 +213,59 @@
                                             </td>
                                             <td *ngIf="firstSource" class="nullable-column" [attr.rowspan]="column.physicalReferences.length || 1">
                                                 <input *ngIf="canConfigureTarget(column); else targetNullableDisplay" cFormCheckInput type="checkbox"
-                                                       formControlName="targetNullable" [attr.aria-label]="'Nullable ' + column.logicalName">
+                                                       formControlName="targetNullable" [attr.aria-label]="'Nullable ' + column.logicalName" [class.is-invalid]="columnError(i, 'targetNullable')"
+                                                       [tooltip]="columnTooltipError(i, 'targetNullable')" container="body" placement="top" triggers="mouseenter:mouseleave focusin:focusout">
                                                 <ng-template #targetNullableDisplay>
                                                     <input cFormCheckInput type="checkbox" [checked]="targetColumn(i)?.nullable" disabled [attr.aria-label]="'Nullable ' + column.logicalName">
                                                 </ng-template>
                                             </td>
                                         </tr>
                                     </tbody>
+                                    </ng-container>
                                 </table>
                             </div>
-                            <c-form-feedback [valid]="false" class="d-block" *ngIf="columns.hasError('noIncludedFields')">Include at least one field in the target entity.</c-form-feedback>
-                            <c-form-feedback [valid]="false" class="d-block" *ngIf="columns.hasError('incompatibleTarget')">The included source fields must match all existing target columns in name, type and nullability.</c-form-feedback>
-                            <c-form-feedback [valid]="false" class="d-block" *ngIf="saveError?.fieldErrors?.columns">{{ saveError.fieldErrors.columns }}</c-form-feedback>
+                            <section *ngIf="constants.fields.length" class="constant-columns" aria-labelledby="constant-columns-heading">
+                                <h3 id="constant-columns-heading" class="mapping-section-title">Constant Columns</h3>
+                                <fieldset *ngFor="let row of constants.fields.controls; let i = index" [formGroup]="row" class="constant-row"
+                                          [disabled]="!canEdit || fixedTarget || saving" [attr.aria-label]="'Constant column ' + (i + 1)"
+                                          [class.is-invalid]="constants.error(i, '', saveError)" [attr.tabindex]="constants.error(i, '', saveError) ? 0 : null"
+                                          [tooltip]="constants.error(i, '', saveError)" container="body" placement="top" triggers="mouseenter:mouseleave focusin:focusout">
+                                    <div class="constant-field constant-name">
+                                        <label [for]="'constant-name-' + i">Name:</label>
+                                        <input cFormControl formControlName="logicalName" [attr.aria-label]="'Target name for constant ' + (i + 1)"
+                                               [id]="'constant-name-' + i"
+                                               [class.is-invalid]="constants.error(i, 'logicalName', saveError)" [tooltip]="constants.tooltipError(i, 'logicalName', saveError)"
+                                               container="body" placement="top" triggers="mouseenter:mouseleave focusin:focusout">
+                                    </div>
+                                    <div class="constant-field constant-type">
+                                        <label [for]="'constant-type-' + i">Type:</label>
+                                        <select cSelect formControlName="valueType" aria-required="true" (change)="constants.changeType(i)" [attr.aria-label]="'Type for constant ' + (i + 1)"
+                                                [id]="'constant-type-' + i"
+                                                [class.is-invalid]="constants.error(i, 'valueType', saveError)" [tooltip]="constants.tooltipError(i, 'valueType', saveError)"
+                                                container="body" placement="top" triggers="mouseenter:mouseleave focusin:focusout">
+                                            <option [ngValue]="null" disabled hidden>Select type</option>
+                                            <option *ngFor="let type of constants.supportedTypes" [value]="type">{{ type | titlecase }}</option>
+                                        </select>
+                                    </div>
+                                    <div class="constant-field constant-value">
+                                        <label [for]="'constant-value-' + i">Value:</label>
+                                        <input *ngIf="row.controls.valueType.value === 'NULL'" cFormControl value="null" disabled
+                                               [id]="'constant-value-' + i" [attr.aria-label]="'Value for constant ' + (i + 1)">
+                                        <select *ngIf="row.controls.valueType.value === 'BOOLEAN'" cSelect formControlName="value" aria-required="true"
+                                                [id]="'constant-value-' + i" [attr.aria-label]="'Value for constant ' + (i + 1)"
+                                                [class.is-invalid]="constants.error(i, 'value', saveError)" [tooltip]="constants.tooltipError(i, 'value', saveError)"
+                                                container="body" placement="top" triggers="mouseenter:mouseleave focusin:focusout">
+                                            <option [ngValue]="null" disabled hidden>Select a value</option><option value="true">true</option><option value="false">false</option>
+                                        </select>
+                                        <input *ngIf="!row.controls.valueType.value || row.controls.valueType.value === 'STRING' || row.controls.valueType.value === 'NUMBER'" cFormControl formControlName="value" aria-required="true"
+                                               [attr.inputmode]="row.controls.valueType.value === 'NUMBER' ? 'decimal' : null" [id]="'constant-value-' + i"
+                                               [attr.aria-label]="'Value for constant ' + (i + 1)" [class.is-invalid]="constants.error(i, 'value', saveError)"
+                                               [tooltip]="constants.tooltipError(i, 'value', saveError)" container="body" placement="top" triggers="mouseenter:mouseleave focusin:focusout">
+                                    </div>
+                                    <button *ngIf="canEdit && !fixedTarget" cButton color="light" size="sm" type="button" [disabled]="saving"
+                                            (click)="constants.remove(i)" [attr.aria-label]="'Remove constant ' + (i + 1)">Remove</button>
+                                </fieldset>
+                            </section>
                         </section>
                     </section>
 

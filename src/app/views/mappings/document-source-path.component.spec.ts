@@ -11,7 +11,9 @@ describe('DocumentSourcePathComponent', () => {
 
     function setup() {
         const editor = new DocumentRulesEditor();
-        editor.reset({documentRules: {mode: 'ENTIRE_DOCUMENT', fields: []}} as unknown as DocumentMappingDetail);
+        editor.reset({availableRules: [{type: 'DOCUMENT_COPY_FIELD', label: 'Copy', supportedTargetTypes: [],
+            supportedDefaultTypes: ['STRING', 'NUMBER', 'BOOLEAN', 'NULL'], supportedConstantTypes: []}],
+            documentRules: {mode: 'ENTIRE_DOCUMENT', fields: []}} as unknown as DocumentMappingDetail);
         editor.add();
         const fixture = TestBed.createComponent(DocumentSourcePathComponent);
         fixture.componentRef.setInput('control', editor.fields.at(0).controls.sourcePath);
@@ -68,7 +70,7 @@ describe('DocumentSourcePathComponent', () => {
         expect(button.getBoundingClientRect().right).toBeLessThanOrEqual(overlay.querySelector('.path-popup').getBoundingClientRect().right);
     });
 
-    it('browses a collapsed tree and selects whole subtrees or literal dotted keys', () => {
+    it('browses whole subtrees and prevents selecting unsupported literal dotted keys', () => {
         const {fixture, editor, overlay, input} = setup();
         input.click();
         fixture.detectChanges();
@@ -84,7 +86,8 @@ describe('DocumentSourcePathComponent', () => {
         const literal = Array.from(overlay.querySelectorAll<HTMLButtonElement>('.select-node')).find(button => button.textContent.includes('literal.dot'));
         literal.click();
         fixture.detectChanges();
-        expect(editor.fields.at(0).controls.sourcePath.value).toBe('["literal.dot"]');
+        expect(literal.disabled).toBeTrue();
+        expect(editor.fields.at(0).controls.sourcePath.value).toBe('customer');
         expect(editor.fields.at(0).controls.targetPath.value).toBe('buyer');
     });
 

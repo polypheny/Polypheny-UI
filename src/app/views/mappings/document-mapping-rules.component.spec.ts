@@ -4,12 +4,13 @@ import {TooltipDirective} from 'ngx-bootstrap/tooltip';
 import {HttpClientTestingModule, HttpTestingController} from '@angular/common/http/testing';
 import {WebuiSettingsService} from '../../services/webui-settings.service';
 import {DocumentMappingRulesComponent} from './document-mapping-rules.component';
+import {DocumentSourcePathComponent} from './document-source-path.component';
 import {DocumentRulesEditor, formatDocumentPath, parseDocumentPath} from './document-mapping-rules';
 import {DocumentMappingDetail, DocumentFieldRule, DocumentSchemaSource} from './mapping.model';
 
 describe('DocumentMappingRulesComponent', () => {
-    const detail = {availableRules: [{type: 'DOCUMENT_COPY_FIELD', label: 'Copy'}, {type: 'DOCUMENT_CONVERT_FIELD', label: 'Convert'},
-            {type: 'DOCUMENT_UNWIND_FIELD', label: 'Unwind'}, {type: 'DOCUMENT_CONSTANT', label: 'Constant'}, {type: 'DOCUMENT_EXCLUDE_FIELD', label: 'Exclude'}], documentRules: {mode: 'ENTIRE_DOCUMENT', fields: []}, targetTypeOptions: ['INTEGER', 'DECIMAL', 'VARCHAR'],
+    const detail = {availableRules: [{type: 'DOCUMENT_COPY_FIELD', label: 'Copy', allowsChildOverrides: true, supportedTargetTypes: [], supportedDefaultTypes: ['STRING', 'NUMBER', 'BOOLEAN', 'NULL'], supportedConstantTypes: []}, {type: 'DOCUMENT_CONVERT_FIELD', label: 'Convert', supportedTargetTypes: ['BOOLEAN', 'INTEGER', 'BIGINT', 'DECIMAL', 'DOUBLE', 'VARCHAR', 'DATE', 'TIME', 'TIMESTAMP'], supportedDefaultTypes: ['STRING', 'NUMBER', 'BOOLEAN', 'NULL', 'ERROR'], supportedConstantTypes: []},
+            {type: 'DOCUMENT_UNWIND_FIELD', label: 'Unwind', targetPathOptional: true, allowsChildOverrides: true, supportedTargetTypes: [], supportedDefaultTypes: [], supportedConstantTypes: []}, {type: 'DOCUMENT_CONSTANT', label: 'Constant', supportedTargetTypes: [], supportedDefaultTypes: [], supportedConstantTypes: ['STRING', 'NUMBER', 'BOOLEAN', 'NULL']}, {type: 'DOCUMENT_EXCLUDE_FIELD', label: 'Exclude', supportedTargetTypes: [], supportedDefaultTypes: [], supportedConstantTypes: []}], documentRules: {mode: 'ENTIRE_DOCUMENT', fields: []}, targetTypeOptions: ['INTEGER', 'DECIMAL', 'VARCHAR'],
         typeParameters: {DECIMAL: {minPrecision: 1, maxPrecision: 64, defaultPrecision: 19, maxScale: 64, defaultScale: 0}}} as unknown as DocumentMappingDetail;
 
     function setup() {
@@ -29,6 +30,44 @@ describe('DocumentMappingRulesComponent', () => {
         return fixture.debugElement.queryAll(By.directive(TooltipDirective))
             .map(element => element.injector.get(TooltipDirective).tooltip).filter(Boolean).join(' ');
     }
+
+    it('uses per-rule server type lists for choices and validation without fallback options', () => {
+        const {editor, fixture, view} = setup();
+        const availableRules = detail.availableRules.map(rule => ({...rule,
+            supportedTargetTypes: rule.type === 'DOCUMENT_CONVERT_FIELD' ? ['VARCHAR'] : [],
+            supportedDefaultTypes: rule.type === 'DOCUMENT_COPY_FIELD' ? ['NULL'] as const : [],
+            supportedConstantTypes: rule.type === 'DOCUMENT_CONSTANT' ? ['BOOLEAN'] as const : []
+        }));
+        editor.reset({...detail, availableRules: availableRules as unknown as DocumentMappingDetail['availableRules']});
+        editor.add();
+        const row = editor.fields.at(0);
+        row.patchValue({type: 'DOCUMENT_CONSTANT', targetPath: 'enabled', valueType: 'BOOLEAN', value: 'false'});
+        fixture.detectChanges();
+        const options = (control: string) => Array.from(view.querySelector<HTMLSelectElement>(`[formControlName="${control}"]`).options)
+            .filter(option => !option.hidden).map(option => option.value);
+        expect(options('valueType')).toEqual(['BOOLEAN']);
+        expect(editor.form.valid).toBeTrue();
+        row.patchValue({valueType: 'STRING', value: 'disabled'});
+        expect(editor.form.invalid).toBeTrue();
+        row.patchValue({type: 'DOCUMENT_COPY_FIELD', sourcePath: 'source', defaultEnabled: true, defaultType: 'NULL'});
+        fixture.detectChanges();
+        expect(options('defaultType')).toEqual(['NULL']);
+        expect(editor.form.valid).toBeTrue();
+        row.controls.defaultType.setValue('ERROR');
+        expect(editor.form.invalid).toBeTrue();
+        row.patchValue({type: 'DOCUMENT_CONVERT_FIELD', targetType: 'INTEGER', defaultEnabled: false});
+        fixture.detectChanges();
+        expect(Array.from(view.querySelector<HTMLSelectElement>('[formControlName="targetType"]').options)
+            .filter(option => !option.hidden).map(option => option.text)).toEqual(['VARCHAR']);
+        expect(editor.targetTypes('DOCUMENT_CONVERT_FIELD')).toEqual(['VARCHAR']);
+        expect(editor.form.invalid).toBeTrue();
+        row.controls.targetType.setValue('VARCHAR');
+        expect(editor.form.valid).toBeTrue();
+        editor.reset({...detail, availableRules: []});
+        expect(editor.targetTypes('DOCUMENT_CONVERT_FIELD')).toEqual([]);
+        expect(editor.defaultTypes('DOCUMENT_COPY_FIELD')).toEqual([]);
+        expect(editor.constantTypes('DOCUMENT_CONSTANT')).toEqual([]);
+    });
 
     it('defaults to including empty documents and restores saved output options without changing field rules', () => {
         const {editor, fixture, view} = setup();
@@ -61,6 +100,31 @@ describe('DocumentMappingRulesComponent', () => {
         }
     });
 
+    it('shows output-mode guidance without the source and Unwind execution explanation', () => {
+        const {editor, fixture, view} = setup();
+        expect(view.textContent).toContain('All source fields are retained unless explicitly excluded.');
+        expect(view.textContent).toContain('Writes replace existing target fields.');
+        expect(view.textContent).toContain('Excluded paths stay absent after writes.');
+        expect(view.textContent).not.toContain('All rules read the original source.');
+        expect(view.textContent).not.toContain('Unwind creates separate documents containing only its own target field.');
+        editor.add();
+        editor.fields.at(0).patchValue({sourcePath: 'name', targetPath: 'existingName'});
+        editor.add();
+        editor.fields.at(1).patchValue({type: 'DOCUMENT_EXCLUDE_FIELD', sourcePath: 'existingName', targetPath: ''});
+        expect(editor.form.valid).toBeTrue();
+        const saved = editor.value();
+        editor.reset({...detail, documentRules: saved});
+        expect(editor.value()).toEqual(saved);
+        editor.remove(1);
+        editor.form.controls.mode.setValue('SELECTED_FIELDS');
+        fixture.detectChanges();
+        expect(view.textContent).toContain('Only fields produced by rules will be included.');
+        expect(view.textContent).not.toContain('All source fields are retained unless explicitly excluded.');
+        expect(view.textContent).not.toContain('All rules read the original source.');
+        expect(view.textContent).not.toContain('Unwind creates separate documents containing only its own target field.');
+        expect(editor.form.valid).toBeTrue();
+    });
+
     it('uses backend rule labels and order while keeping Exclude restricted to entire documents', () => {
         const {editor, fixture, view} = setup();
         const availableRules = detail.availableRules.map(rule => ({...rule, label: 'Server ' + rule.label}));
@@ -68,7 +132,7 @@ describe('DocumentMappingRulesComponent', () => {
         editor.add();
         fixture.detectChanges();
         const options = () => Array.from(view.querySelectorAll<HTMLOptionElement>('select[formControlName="type"] option'));
-        expect(options().map(option => ({type: option.value, label: option.text}))).toEqual(availableRules);
+        expect(options().map(option => ({type: option.value, label: option.text}))).toEqual(availableRules.map(({type, label}) => ({type, label})));
         expect(options().find(option => option.value === 'DOCUMENT_CONSTANT').text).toBe('Server Constant');
         editor.form.controls.mode.setValue('SELECTED_FIELDS');
         fixture.detectChanges();
@@ -99,7 +163,7 @@ describe('DocumentMappingRulesComponent', () => {
             }
             const targetTypeOptions = ['BOOLEAN', 'INTEGER', 'BIGINT', 'DECIMAL', 'DOUBLE', 'VARCHAR', 'DATE', 'TIME', 'TIMESTAMP'];
             for (const targetType of targetTypeOptions) {
-                editor.reset({...detail, targetTypeOptions, documentRules: {mode, fields: [
+                editor.reset({...detail, availableRules: detail.availableRules.map(rule => rule.type === 'DOCUMENT_CONVERT_FIELD' ? {...rule, supportedTargetTypes: targetTypeOptions} : rule), documentRules: {mode, fields: [
                     {type: 'DOCUMENT_CONVERT_FIELD', sourcePath: ['source'], targetPath: ['target'], targetType}
                 ]}});
                 fixture.detectChanges();
@@ -153,24 +217,69 @@ describe('DocumentMappingRulesComponent', () => {
         expect(editor.value().fields).toEqual(fields);
     });
 
-    it('marks overlapping expansion paths invalid and allows repeated sources with distinct targets', () => {
+    it('allows Unwind bases with child overrides while preserving original sources', () => {
         const {editor, fixture, view} = setup();
         editor.add();
         editor.fields.at(0).patchValue({type: 'DOCUMENT_UNWIND_FIELD', sourcePath: 'items', targetPath: 'first'});
         editor.add();
-        editor.fields.at(1).patchValue({type: 'DOCUMENT_UNWIND_FIELD', sourcePath: 'items.tags', targetPath: 'second'});
-        expect(editor.form.valid).toBeFalse();
-        expect(editor.error(1, 'sourcePath')).toContain('Expansion paths must not overlap');
+        editor.fields.at(1).patchValue({type: 'DOCUMENT_UNWIND_FIELD', sourcePath: 'items[].tags', targetPath: 'first.nested'});
+        expect(editor.form.valid).toBeTrue();
+        expect(editor.error(1, 'sourcePath')).toBeNull();
         fixture.detectChanges();
         const source = view.querySelector<HTMLInputElement>('tbody:nth-of-type(2) app-document-source-path input');
-        expect(source.classList.contains('is-invalid')).toBeTrue();
-        expect(tooltipFor(fixture, 'tbody:nth-of-type(2) app-document-source-path input').tooltip).toContain('Expansion paths must not overlap');
+        expect(source.classList.contains('is-invalid')).toBeFalse();
+        expect(tooltipFor(fixture, 'tbody:nth-of-type(2) app-document-source-path input').tooltip).toBeNull();
         expect(view.querySelector('.invalid-feedback')).toBeNull();
         editor.fields.at(1).controls.sourcePath.setValue('items');
         expect(editor.form.valid).toBeTrue();
         expect(editor.error(1, 'sourcePath')).toBeNull();
         fixture.detectChanges();
         expect(view.querySelector('tbody:nth-of-type(2) td:first-child .invalid-feedback:not(.invisible)')).toBeNull();
+    });
+
+    it('allows postcode conversion inside an Unwind array and validates optional root targets from server metadata', () => {
+        const {editor, fixture, view} = setup();
+        editor.form.controls.mode.setValue('SELECTED_FIELDS');
+        editor.add();
+        editor.fields.at(0).patchValue({type: 'DOCUMENT_UNWIND_FIELD', sourcePath: 'addresses', targetPath: 'address'});
+        editor.add();
+        editor.fields.at(1).patchValue({type: 'DOCUMENT_CONVERT_FIELD', sourcePath: 'addresses[].postcode', targetPath: 'address[].postcode', targetType: 'INTEGER'});
+        expect(editor.form.valid).toBeTrue();
+        const saved = editor.value();
+        editor.reset({...detail, documentRules: saved});
+        editor.fields.at(0).controls.targetPath.setValue('');
+        editor.remove(1);
+        fixture.detectChanges();
+        expect(editor.form.valid).toBeTrue();
+        expect(editor.value().fields[0].targetPath).toEqual([]);
+        expect(view.querySelector<HTMLInputElement>('[formControlName="targetPath"]').placeholder).toBe('Document root');
+        expect(view.querySelector<HTMLInputElement>('[formControlName="targetPath"]').value).toBe('');
+        expect(tooltipFor(fixture, '[formControlName="targetPath"]').tooltip).toBeNull();
+        editor.fields.at(0).controls.sourcePath.setValue('persons[].addresses');
+        expect(editor.fields.at(0).controls.targetPath.value).toBe('');
+        expect(editor.form.valid).toBeTrue();
+        editor.add();
+        editor.fields.at(1).patchValue({type: 'DOCUMENT_UNWIND_FIELD', sourcePath: 'other', targetPath: ''});
+        expect(editor.form.invalid).toBeTrue();
+        fixture.detectChanges();
+        expect(editor.error(1, 'targetPath')).toBe('Only one empty Unwind target is allowed.');
+        expect(tooltipFor(fixture, 'tbody:nth-of-type(2) [formControlName="targetPath"]').tooltip).toBe('Only one empty Unwind target is allowed.');
+        expect(tooltipFor(fixture, 'tbody:nth-of-type(1) [formControlName="targetPath"]').tooltip).toBeNull();
+        editor.remove(1);
+        editor.reset({...detail, availableRules: detail.availableRules.map(rule => ({...rule, targetPathOptional: false})), documentRules: editor.value()});
+        expect(editor.form.invalid).toBeTrue();
+    });
+
+    it('preserves intermediate array traversal in an automatically filled Unwind target', () => {
+        const {editor} = setup();
+        editor.add();
+        const row = editor.fields.at(0);
+        row.controls.type.setValue('DOCUMENT_UNWIND_FIELD');
+        row.controls.sourcePath.setValue('persons[].addresses');
+        expect(row.controls.targetPath.value).toBe('persons[].addresses');
+        expect(editor.form.valid).toBeTrue();
+        row.controls.sourcePath.setValue('groups[].addresses');
+        expect(row.controls.targetPath.value).toBe('groups[].addresses');
     });
 
     beforeEach(() => TestBed.configureTestingModule({imports: [DocumentMappingRulesComponent, HttpClientTestingModule],
@@ -195,7 +304,7 @@ describe('DocumentMappingRulesComponent', () => {
         expect(editor.value().fields[0]).toEqual({type: 'DOCUMENT_CONVERT_FIELD', sourcePath: ['customer', 'amount'], targetPath: ['payment', 'total'],
             targetType: 'DECIMAL', precision: 12, scale: 2});
         expect(editor.form.valid).toBeTrue();
-        expect(view.textContent).toContain('Only selected fields will be included.');
+        expect(view.textContent).toContain('Only fields produced by rules will be included.');
         editor.fields.at(0).controls.targetPath.setValue('invoice.total');
         editor.add();
         editor.fields.at(1).patchValue({sourcePath: 'name', targetPath: 'buyer.name'});
@@ -235,7 +344,7 @@ describe('DocumentMappingRulesComponent', () => {
         const {editor} = setup();
         editor.form.controls.mode.setValue('SELECTED_FIELDS');
         editor.add();
-        editor.fields.at(0).patchValue({sourcePath: 'name', targetPath: 'buyer'});
+        editor.fields.at(0).patchValue({sourcePath: 'name', targetPath: 'buyer.total'});
         editor.add();
         editor.fields.at(1).patchValue({sourcePath: 'amount', targetPath: 'buyer.total'});
         expect(editor.form.valid).toBeFalse();
@@ -293,15 +402,15 @@ describe('DocumentMappingRulesComponent', () => {
         expect(Array.from(view.querySelectorAll('input, select, button')).every(element => element.matches(':disabled'))).toBeTrue();
     });
 
-    it('round trips literal dotted keys and distinguishes them from nested paths', () => {
+    it('uses dots as nested path delimiters and rejects literal dotted segments', () => {
         expect(parseDocumentPath('customer.name')).toEqual(['customer', 'name']);
-        expect(parseDocumentPath('["customer.name"]')).toEqual(['customer.name']);
+        expect(parseDocumentPath('["customer.name"]')).toBeNull();
         expect(parseDocumentPath('items.0.name')).toBeNull();
-        const editor = new DocumentRulesEditor();
-        const rules = {mode: 'SELECTED_FIELDS' as const, fields: [{type: 'DOCUMENT_COPY_FIELD' as const, sourcePath: ['a.b'], targetPath: ['c.d'], targetType: null, precision: null, scale: null}]};
-        editor.reset({...detail, documentRules: rules});
-        expect(editor.value()).toEqual(rules);
-        expect(editor.changed).toBeFalse();
+        const {editor} = setup();
+        editor.add();
+        editor.fields.at(0).patchValue({sourcePath: '["a.b"]', targetPath: 'target'});
+        expect(editor.form.invalid).toBeTrue();
+        expect(editor.error(0, 'sourcePath')).toContain('valid field path');
     });
 
     it('round trips explicit array traversal and literal bracket keys', () => {
@@ -338,7 +447,7 @@ describe('DocumentMappingRulesComponent', () => {
         }
     });
 
-    it('validates array target dimensions and prevents traversal in Unwind', () => {
+    it('validates array target dimensions while allowing traversal in Unwind sources', () => {
         const {editor} = setup();
         editor.add();
         const row = editor.fields.at(0);
@@ -352,7 +461,10 @@ describe('DocumentMappingRulesComponent', () => {
         expect(editor.error(1, 'targetPath')).toContain('overlap');
         editor.fields.removeAt(1);
         row.controls.type.setValue('DOCUMENT_UNWIND_FIELD');
-        expect(editor.error(0, 'sourcePath')).toContain('without array traversal');
+        expect(editor.error(0, 'sourcePath')).toBeNull();
+        expect(editor.error(0, 'targetPath')).toBeNull();
+        row.controls.targetPath.setValue('city');
+        expect(editor.form.valid).toBeTrue();
         row.patchValue({type: 'DOCUMENT_CONSTANT', sourcePath: '', targetPath: 'cities[].name', valueType: 'STRING', value: 'Bern'});
         expect(editor.error(0, 'targetPath')).toContain('more arrays');
     });
@@ -380,7 +492,7 @@ describe('DocumentMappingRulesComponent', () => {
             expect(targetType.selectedOptions[0].hidden).toBeTrue();
             expect(targetType.selectedOptions[0].disabled).toBeTrue();
             expect(editor.fields.at(0).controls.targetType.value).toBeNull();
-            expect(Array.from(targetType.options).filter(option => !option.hidden).map(option => option.text)).toEqual(editor.targetTypes);
+            expect(Array.from(targetType.options).filter(option => !option.hidden).map(option => option.text)).toEqual(editor.targetTypes('DOCUMENT_CONVERT_FIELD'));
             editor.fields.at(0).patchValue({sourcePath: 'amount', targetPath: 'payment.total', targetType: 'INTEGER'});
             expect(editor.form.valid).toBeTrue();
             expect(editor.value().fields[0].type).toBe('DOCUMENT_CONVERT_FIELD');
@@ -696,7 +808,7 @@ describe('DocumentMappingRulesComponent', () => {
         editor.changeConstantType(0);
         expect(editor.form.valid).toBeTrue();
         editor.add();
-        editor.fields.at(1).patchValue({sourcePath: 'name', targetPath: 'metadata'});
+        editor.fields.at(1).patchValue({sourcePath: 'name', targetPath: 'metadata.system'});
         expect(editor.error(1, 'targetPath')).toContain('overlap');
         editor.remove(1);
         row.controls.type.setValue('DOCUMENT_COPY_FIELD');
@@ -908,7 +1020,7 @@ describe('DocumentMappingRulesComponent', () => {
             fixture.detectChanges();
             const path = view.querySelector<HTMLInputElement>(rule === 'DOCUMENT_EXCLUDE_FIELD'
                 ? 'app-document-source-path input' : 'input[formControlName="targetPath"]');
-            expect(path.classList.contains('is-invalid')).withContext(rule).toBeTrue();
+            expect(path.classList.contains('is-invalid')).withContext(rule).toBe(rule !== 'DOCUMENT_UNWIND_FIELD');
             const cell = path.closest('td');
             expect(cell.querySelector('.invalid-feedback:not(.invisible)')).withContext(rule).toBeNull();
             path.value = '[invalid';
@@ -920,28 +1032,25 @@ describe('DocumentMappingRulesComponent', () => {
         }
     });
 
-    it('explains invalid Unwind source paths on hover and keyboard focus with or without discovery', fakeAsync(() => {
-        for (const fields of [[], [{path: ['people'], types: ['ARRAY']}]]) {
+    it('accepts deep Unwind paths without error styling or explanation tooltips', fakeAsync(() => {
+        for (const fields of [[], [{path: ['persons', '*', 'addresses'], types: ['ARRAY']}]]) {
             const {editor, fixture, view} = setup();
             fixture.componentInstance.schema = {fields, sampledDocuments: 1, truncated: false};
             editor.add();
             const row = editor.fields.at(0);
-            row.patchValue({type: 'DOCUMENT_UNWIND_FIELD', sourcePath: 'people[]', targetPath: 'person'});
+            row.controls.type.setValue('DOCUMENT_UNWIND_FIELD');
+            row.controls.sourcePath.setValue('persons[].addresses');
             fixture.detectChanges();
             const input = view.querySelector<HTMLInputElement>('app-document-source-path input');
             const tooltip = tooltipFor(fixture, 'app-document-source-path input');
-            expect(input.classList.contains('is-invalid')).toBeTrue();
-            expect(tooltip.tooltip).toBe('Unwind requires a field path without array traversal.');
-            const table = view.querySelector('table');
-            const height = table.getBoundingClientRect().height;
+            expect(editor.form.valid).toBeTrue();
+            expect(row.controls.targetPath.value).toBe('persons[].addresses');
+            expect(input.classList.contains('is-invalid')).toBeFalse();
+            expect(tooltip.tooltip).toBeNull();
             input.dispatchEvent(new Event('mouseenter'));
             tick(20);
             fixture.detectChanges();
-            let popup = document.body.querySelector<HTMLElement>('[role="tooltip"]');
-            expect(popup.textContent).toContain('Unwind requires a field path without array traversal.');
-            expect(input.getAttribute('aria-describedby')).toBe(popup.id);
-            expect(view.contains(popup)).toBeFalse();
-            expect(Math.abs(table.getBoundingClientRect().height - height)).toBeLessThan(1);
+            expect(document.body.querySelector('[role="tooltip"]')).toBeNull();
             input.dispatchEvent(new Event('mouseleave'));
             tick(200);
             fixture.detectChanges();
@@ -949,18 +1058,45 @@ describe('DocumentMappingRulesComponent', () => {
             input.dispatchEvent(new Event('focusin'));
             tick(20);
             fixture.detectChanges();
-            popup = document.body.querySelector<HTMLElement>('[role="tooltip"]');
-            expect(popup.textContent).toContain('Unwind requires a field path without array traversal.');
-            row.controls.sourcePath.setValue('people');
+            expect(document.body.querySelector('[role="tooltip"]')).toBeNull();
+            row.controls.sourcePath.setValue('persons[].addresses[].city');
             fixture.detectChanges();
             tick(200);
             fixture.detectChanges();
             expect(input.classList.contains('is-invalid')).toBeFalse();
             expect(tooltip.tooltip).toBeNull();
             expect(document.body.querySelector('[role="tooltip"]')).toBeNull();
+            expect(row.controls.targetPath.value).toBe('persons[].addresses[].city');
+            expect(editor.value().fields[0].sourcePath).toEqual(['persons', '*', 'addresses', '*', 'city']);
+            const saved = editor.value();
+            editor.reset({...detail, documentRules: saved});
+            expect(editor.value()).toEqual(saved);
+            expect(editor.changed).toBeFalse();
             fixture.destroy();
         }
     }));
+
+    it('selects a nested Unwind source from discovery and preserves an edited target', () => {
+        const {editor, fixture} = setup();
+        fixture.componentInstance.schema = {fields: [{path: ['persons', '*', 'addresses'], types: ['ARRAY']}], sampledDocuments: 1, truncated: false};
+        editor.add();
+        const row = editor.fields.at(0);
+        row.controls.type.setValue('DOCUMENT_UNWIND_FIELD');
+        fixture.detectChanges();
+        const picker = fixture.debugElement.query(By.directive(DocumentSourcePathComponent)).componentInstance as DocumentSourcePathComponent;
+        const node = picker.roots[0].children[0].children[0];
+        expect(picker.selectable(node)).toBeTrue();
+        picker.select(node);
+        fixture.detectChanges();
+        expect(row.controls.sourcePath.value).toBe('persons[].addresses');
+        expect(row.controls.targetPath.value).toBe('persons[].addresses');
+        expect(editor.form.valid).toBeTrue();
+        row.controls.targetPath.setValue('address');
+        row.controls.sourcePath.setValue('persons[].addresses[].city');
+        expect(row.controls.targetPath.value).toBe('address');
+        expect(editor.value().fields[0].sourcePath).toEqual(['persons', '*', 'addresses', '*', 'city']);
+        expect(editor.form.valid).toBeTrue();
+    });
 
     it('passes source-path server errors to the tooltip and suppresses empty-input messages', () => {
         const {editor, fixture} = setup();
@@ -1305,7 +1441,7 @@ describe('DocumentMappingRulesComponent', () => {
         expect(editor.form.valid).toBeTrue();
     });
 
-    it('allows duplicate and overlapping source paths while rejecting overlapping destinations', () => {
+    it('allows source reuse and parent-child overrides while rejecting duplicate destinations', () => {
         const {editor} = setup();
         editor.add();
         editor.fields.at(0).patchValue({sourcePath: 'address', targetPath: 'profile'});
@@ -1315,6 +1451,8 @@ describe('DocumentMappingRulesComponent', () => {
         editor.fields.at(2).patchValue({sourcePath: 'address.city', targetPath: 'otherCity'});
         expect(editor.form.valid).toBeTrue();
         editor.fields.at(2).patchValue({targetPath: 'profile.city'});
+        expect(editor.form.valid).toBeTrue();
+        editor.fields.at(2).patchValue({targetPath: 'profile'});
         expect(editor.form.valid).toBeFalse();
         expect(editor.error(2, 'targetPath')).toContain('overlap');
     });

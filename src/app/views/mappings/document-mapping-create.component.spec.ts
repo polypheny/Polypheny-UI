@@ -25,8 +25,8 @@ class MappingsStubComponent {}
 describe('DocumentMappingCreateComponent', () => {
     const source = {adapterId: 7, adapterName: 'json_source', sourceEntityId: 30, sourceAllocationId: 60, namespaceName: 'files', physicalName: 'customers'};
     const alternateSource = {...source, sourceEntityId: 31, sourceAllocationId: 61, namespaceName: 'other'};
-    const draft = {availableRules: [{type: 'DOCUMENT_COPY_FIELD', label: 'Copy'}, {type: 'DOCUMENT_CONVERT_FIELD', label: 'Convert'},
-            {type: 'DOCUMENT_UNWIND_FIELD', label: 'Unwind'}, {type: 'DOCUMENT_CONSTANT', label: 'Constant'}, {type: 'DOCUMENT_EXCLUDE_FIELD', label: 'Exclude'}], mappingId: -1, targetModel: DataModel.DOCUMENT, namespaceId: 2, namespaceName: 'files', mappingName: 'Customers mapping',
+    const draft = {availableRules: [{type: 'DOCUMENT_COPY_FIELD', label: 'Copy', supportedTargetTypes: [], supportedDefaultTypes: ['STRING', 'NUMBER', 'BOOLEAN', 'NULL'], supportedConstantTypes: []}, {type: 'DOCUMENT_CONVERT_FIELD', label: 'Convert', supportedTargetTypes: ['BOOLEAN', 'INTEGER', 'BIGINT', 'DECIMAL', 'DOUBLE', 'VARCHAR', 'DATE', 'TIME', 'TIMESTAMP'], supportedDefaultTypes: ['STRING', 'NUMBER', 'BOOLEAN', 'NULL', 'ERROR'], supportedConstantTypes: []},
+            {type: 'DOCUMENT_UNWIND_FIELD', label: 'Unwind', supportedTargetTypes: [], supportedDefaultTypes: [], supportedConstantTypes: []}, {type: 'DOCUMENT_CONSTANT', label: 'Constant', supportedTargetTypes: [], supportedDefaultTypes: [], supportedConstantTypes: ['STRING', 'NUMBER', 'BOOLEAN', 'NULL']}, {type: 'DOCUMENT_EXCLUDE_FIELD', label: 'Exclude', supportedTargetTypes: [], supportedDefaultTypes: [], supportedConstantTypes: []}], mappingId: -1, targetModel: DataModel.DOCUMENT, namespaceId: 2, namespaceName: 'files', mappingName: 'Customers mapping',
         logicalCollectionName: 'customers_mapped', revision: 'draft-1', rules: [{type: 'DOCUMENT_COPY_ENTIRE'}],
         validation: {identifierPattern: '[a-zA-Z_][a-zA-Z0-9_]*', identifierMaxLength: 100, mappingNameMaxLength: 255,
             identifierMessage: 'Use a valid identifier.', mappingNameMessage: 'Enter a mapping name up to 255 characters.'}};
@@ -261,7 +261,7 @@ describe('DocumentMappingCreateComponent', () => {
             .map(option => option.textContent.trim());
         expect(names).toEqual(['files', 'reports']);
         expect(harness.routeNativeElement.querySelector<HTMLSelectElement>('#document-mapping-create-namespace').disabled).toBeFalse();
-        expect(harness.routeNativeElement.textContent).toContain('Unconfigured source fields pass through.');
+        expect(harness.routeNativeElement.textContent).toContain('All source fields are retained unless explicitly excluded.');
         setCollection(harness, 'Customers');
         expect(harness.routeNativeElement.querySelector('#document-mapping-collection-error').textContent)
             .toContain('An entity with this name already exists in the namespace.');
@@ -298,7 +298,7 @@ describe('DocumentMappingCreateComponent', () => {
         harness.detectChanges();
         expect(harness.routeNativeElement.querySelector<HTMLSelectElement>('#document-mapping-namespace').selectedOptions[0].text).toBe('reports');
         expect(harness.routeNativeElement.querySelector<HTMLInputElement>('#document-mapping-collection-name').value).toBe('customer_archive');
-        expect(harness.routeNativeElement.textContent).toContain('Unconfigured source fields pass through.');
+        expect(harness.routeNativeElement.textContent).toContain('All source fields are retained unless explicitly excluded.');
     });
 
     it('preserves the kind list through creation and returns there on Cancel', async () => {
