@@ -1,0 +1,51 @@
+:host ::ng-deep .mapping-preview-modal {
+  > .modal-dialog {
+    display: flex;
+    flex-direction: column;
+    width: min(1000px, calc(100vw - 2rem));
+    height: min(640px, calc(100dvh - 2rem));
+    min-width: min(360px, calc(100vw - 2rem));
+    min-height: min(240px, calc(100dvh - 2rem));
+    max-width: calc(100vw - 2rem);
+    max-height: calc(100dvh - 2rem);
+    margin: 1rem auto;
+    overflow: hidden;
+    resize: both;
+    pointer-events: auto;
+  }
+
+  > .modal-dialog > .modal-content {
+    width: 100%;
+    height: 100%;
+    max-height: 100%;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .modal-header, .modal-footer {
+    flex: 0 0 auto;
+  }
+
+  .modal-body {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    max-width: 100% !important;
+    overflow: auto !important;
+    scrollbar-gutter: stable;
+  }
+
+  app-data-view {
+    display: block;
+    min-width: 0;
+  }
+
+  #data-table-wrapper {
+    overflow: visible;
+  }
+
+  #data-table {
+    margin-inline: 0;
+  }
+}

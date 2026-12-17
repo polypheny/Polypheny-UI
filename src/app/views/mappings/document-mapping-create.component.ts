@@ -14,6 +14,7 @@ import {CatalogService} from '../../services/catalog.service';
 import {MappingService} from '../../services/mapping.service';
 import {clearDocumentFieldErrors, DocumentMappingField, DocumentMappingValidation} from './document-mapping-validation';
 import {MappingDiscardDialogComponent} from './mapping-discard-dialog.component';
+import {MappingPreviewDialogComponent} from './mapping-preview-dialog.component';
 import {DocumentMappingDetail, DocumentMappingSource, mappingDetailLink, MappingError, mappingKindLabel, readPhysicalSource, MAPPING_KINDS} from './mapping.model';
 import {MappingSidebarService} from './mapping-sidebar.service';
 import {MappingCanDeactivate} from './mapping-unsaved-changes.guard';
@@ -24,11 +25,12 @@ import {clearDocumentRuleErrors, DocumentRulesEditor} from './document-mapping-r
     selector: 'app-document-mapping-create',
     standalone: true,
     providers: [DocumentMappingValidation],
-    imports: [CommonModule, ReactiveFormsModule, RouterLink, AlertModule, ButtonModule, CardModule, FormModule, SpinnerModule, MappingDiscardDialogComponent, DocumentMappingRulesComponent],
+    imports: [CommonModule, ReactiveFormsModule, RouterLink, AlertModule, ButtonModule, CardModule, FormModule, SpinnerModule, MappingDiscardDialogComponent, DocumentMappingRulesComponent, MappingPreviewDialogComponent],
     templateUrl: './document-mapping-create.component.html',
     styleUrls: ['./mapping-editor.component.scss']
 })
 export class DocumentMappingCreateComponent implements OnInit, MappingCanDeactivate {
+    @ViewChild(MappingPreviewDialogComponent, {static: true}) private previewDialog: MappingPreviewDialogComponent;
     private readonly route = inject(ActivatedRoute);
     private readonly router = inject(Router);
     private readonly mappings = inject(MappingService);
@@ -328,6 +330,22 @@ export class DocumentMappingCreateComponent implements OnInit, MappingCanDeactiv
 
     retrySidebar() {
         this.reloadSidebar.next();
+    }
+
+    get canPreview(): boolean {
+        return this.canCreate;
+    }
+
+    preview() {
+        if (!this.canPreview) {
+            return;
+        }
+        const {adapterId, sourceEntityId, sourceAllocationId} = this.source.value;
+        const {targetNamespaceId, logicalCollectionName, mappingName} = this.target.getRawValue();
+        this.previewDialog.open(this.mappings.previewDocument({adapterId, sourceEntityId, sourceAllocationId, expectedRevision: this.draft.revision,
+            targetNamespaceId, logicalCollectionName: logicalCollectionName.trim(), mappingName: mappingName.trim(),
+            ...(this.rules.changed ? {documentRules: this.rules.value()} : {}),
+            ...(this.existingTargetEntityId == null ? {} : {existingTargetEntityId: this.existingTargetEntityId})}));
     }
 
     create() {

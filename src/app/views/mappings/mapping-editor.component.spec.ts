@@ -44,7 +44,7 @@ describe('MappingEditorComponent', () => {
                 {logicalColumnId: 102, logicalName: 'name', logicalPosition: 2, typeDisplay: 'VARCHAR', nullable: true, physicalReferences: [], included: true}
             ]
         };
-        mappings = jasmine.createSpyObj('MappingService', ['getSummaries', 'getDetail', 'getMapping', 'getSources', 'getDraft', 'getMappings', 'create', 'update', 'validateConversions']);
+        mappings = jasmine.createSpyObj('MappingService', ['getSummaries', 'getDetail', 'getMapping', 'getSources', 'getDraft', 'getMappings', 'create', 'update', 'validateConversions', 'previewRelational']);
         mappings.validateConversions.and.returnValue(of({columns: []}));
         mappings.getSummaries.and.returnValue(of({adapters: [{adapterId: 7, adapterName: 'csv_source', mappings: [detail]}]}));
         mappings.getDetail.and.returnValue(of(detail));
@@ -77,6 +77,42 @@ describe('MappingEditorComponent', () => {
     });
 
     afterEach(() => fixture.destroy());
+
+    it('allows preview without changes and preserves unsaved values without saving', () => {
+        const open = jasmine.createSpy('open');
+        (component as any).previewDialog = {open};
+        mappings.previewRelational.and.returnValue(of({data: [], header: []} as any));
+        expect(component.canSave).toBeFalse();
+        expect(component.canPreview).toBeTrue();
+        component.form.get('logicalTableName').setValue('preview_customers');
+        expect(component.canSave).toBeTrue();
+        expect(component.canPreview).toBeTrue();
+        component.preview();
+        expect(mappings.previewRelational.calls.mostRecent().args[0]).toEqual(jasmine.objectContaining({
+            mappingId: 31, expectedRevision: 'original', logicalTableName: 'preview_customers'
+        }));
+        expect(open).toHaveBeenCalled();
+        expect(mappings.update).not.toHaveBeenCalled();
+        expect(mappings.create).not.toHaveBeenCalled();
+        expect(component.dirty).toBeTrue();
+        component.form.get('logicalTableName').setValue('invalid name');
+        expect(component.canSave).toBeFalse();
+        expect(component.canPreview).toBeFalse();
+    });
+
+    it('previews creation with the selected source and no saved mapping ID', () => {
+        const open = jasmine.createSpy('open');
+        (component as any).previewDialog = {open};
+        mappings.previewRelational.and.returnValue(of({data: [], header: []} as any));
+        component.isCreate = true;
+        (component as any).draftSourceEntityId = 51;
+        (component as any).draftSourceAllocationId = 61;
+        component.preview();
+        const request = mappings.previewRelational.calls.mostRecent().args[0];
+        expect(request).toEqual(jasmine.objectContaining({targetEntityId: 51, sourceAllocationId: 61}));
+        expect('mappingId' in request).toBeFalse();
+        expect(mappings.create).not.toHaveBeenCalled();
+    });
 
     function tooltipFor(selector: string): TooltipDirective {
         return fixture.debugElement.query(By.css(selector)).injector.get(TooltipDirective);
@@ -857,10 +893,10 @@ describe('MappingEditorComponent', () => {
         expect(navigate).toHaveBeenCalledOnceWith(['/views/mappings', 32, 'edit'], {queryParams: {returnTargetEntityId: 50}, replaceUrl: true});
     });
 
-    it('shows Cancel and Save and returns to the adapter mapping list on cancel', () => {
+    it('shows Cancel, Preview and Save and returns to the adapter mapping list on cancel', () => {
         const navigate = spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
         const buttons: HTMLButtonElement[] = Array.from(fixture.nativeElement.querySelectorAll('.editor-actions button'));
-        expect(buttons.map(button => button.textContent.trim())).toEqual(['Cancel', 'Save']);
+        expect(buttons.map(button => button.textContent.trim())).toEqual(['Cancel', 'Preview', 'Save']);
         expect(buttons[0].disabled).toBeFalse();
         buttons[0].click();
         expect(navigate).toHaveBeenCalledOnceWith(['/views/adapters', 7, 'mappings', 'list']);

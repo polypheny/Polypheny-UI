@@ -17,6 +17,34 @@ describe('MappingService', () => {
 
     afterEach(() => http.verify());
 
+    it('previews new and existing mappings using their complete unsaved request values', () => {
+        const relational = {adapterId: 7, targetEntityId: 50, expectedRevision: 'original', mappingName: 'Preview',
+            logicalTableName: 'preview_table', columns: [{logicalColumnId: 101, logicalName: 'total', included: true, targetType: 'INTEGER'}]};
+        service.previewRelational(relational).subscribe();
+        let request = http.expectOne('/api/previewCreateRelMapping');
+        expect(request.request.body).toEqual(relational);
+        request.flush({});
+        const {targetEntityId, ...relationalDraft} = relational;
+        service.previewRelational({...relationalDraft, mappingId: 31}).subscribe();
+        request = http.expectOne('/api/previewRelMapping');
+        expect(request.request.body.mappingId).toBe(31);
+        expect(request.request.body.targetEntityId).toBeUndefined();
+        request.flush({});
+
+        const document = {adapterId: 7, sourceEntityId: 50, sourceAllocationId: 60, expectedRevision: 'original',
+            mappingName: 'Preview', logicalCollectionName: 'preview_collection', targetNamespaceId: 2};
+        service.previewDocument(document).subscribe();
+        request = http.expectOne('/api/previewCreateDocumentMapping');
+        expect(request.request.body).toEqual(document);
+        request.flush({});
+        const {sourceEntityId, sourceAllocationId, ...documentDraft} = document;
+        service.previewDocument({...documentDraft, mappingId: 31}).subscribe();
+        request = http.expectOne('/api/previewDocumentMapping');
+        expect(request.request.body.mappingId).toBe(31);
+        expect(request.request.body.sourceEntityId).toBeUndefined();
+        request.flush({});
+    });
+
     it('loads summaries in one request for all adapter IDs', () => {
         service.getSummaries([7, 8]).subscribe(response => expect(response.adapters).toEqual([]));
         const request = http.expectOne('/api/getAdapterMappings');

@@ -81,6 +81,30 @@ describe('DocumentMappingCreateComponent', () => {
         http = TestBed.inject(HttpTestingController);
     });
 
+    it('previews a new mapping using source IDs and leaves creation unsaved', async () => {
+        const harness = await RouterTestingHarness.create('/views/mappings/document/create');
+        http.expectOne('/api/getMappings').flush({mappings: [existingMapping]});
+        http.expectOne('/api/getDocumentMappingSources').flush({sources: [source]});
+        harness.detectChanges();
+        http.expectOne('/api/getDocumentMappingDraft').flush(draft);
+        harness.detectChanges();
+        const component = harness.routeDebugElement.componentInstance as DocumentMappingCreateComponent;
+        expect(component.canPreview).toBeTrue();
+        expect(component.canCreate).toBeTrue();
+        component.preview();
+        const request = http.expectOne('/api/previewCreateDocumentMapping');
+        expect(request.request.body).toEqual({adapterId: 7, sourceEntityId: 30, sourceAllocationId: 60,
+            expectedRevision: 'draft-1', targetNamespaceId: 2, logicalCollectionName: 'customers_mapped', mappingName: 'Customers mapping'});
+        request.flush({message: 'Preview error', code: 'EXECUTION'}, {status: 400, statusText: 'Bad Request'});
+        harness.detectChanges();
+        expect(component.created).toBeFalsy();
+        expect(component.target.controls.logicalCollectionName.value).toBe('customers_mapped');
+        http.expectNone('/api/createDocumentMapping');
+        component.target.controls.logicalCollectionName.setValue('invalid name');
+        expect(component.canPreview).toBeFalse();
+        expect(component.canCreate).toBeFalse();
+    });
+
     it('keeps the adapter navigation and opens with the collection selected from its mapping list', async () => {
         const harness = await RouterTestingHarness.create('/views/adapters/7/mappings/document/create?sourceEntityId=30&sourceAllocationId=60');
         http.expectOne('/api/getMappings').flush({mappings: [existingMapping, {...existingMapping, adapterId: 8, mappingId: 61,

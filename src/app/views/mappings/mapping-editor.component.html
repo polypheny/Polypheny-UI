@@ -273,6 +273,7 @@
                     <div class="editor-footer" *ngIf="!readOnly">
                         <div class="editor-actions">
                             <button type="button" cButton color="light" [disabled]="saving" (click)="cancel()">Cancel</button>
+                            <button type="button" cButton color="light" [disabled]="!canPreview" (click)="preview()">Preview</button>
                             <button type="submit" cButton color="primary" [disabled]="!canSave">
                                 <c-spinner *ngIf="saving" size="sm" aria-label="Saving"></c-spinner> {{ saving ? 'Saving…' : isCreate ? 'Create mapping' : 'Save' }}
                             </button>
@@ -292,3 +293,4 @@
         <button cButton color="danger" (click)="answerConfirmation(true)">Discard changes</button>
     </c-modal-footer>
 </c-modal>
+<app-mapping-preview-dialog></app-mapping-preview-dialog>

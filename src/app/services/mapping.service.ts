@@ -1,4 +1,5 @@
 import {inject, Injectable} from '@angular/core';
+import {DocumentResult, RelationalResult} from '../components/data-view/models/result-set.model';
 import {DocumentSchema, DocumentSchemaSource} from '../views/mappings/mapping.model';
 import {HttpClient} from '@angular/common/http';
 import {WebuiSettingsService} from './webui-settings.service';
@@ -80,6 +81,16 @@ export class MappingService {
 
     validateConversions(request: MappingConversionRequest) {
         return this.http.post<MappingConversionValidation>(`${this.baseUrl}/validateRelMappingConversions`, request);
+    }
+
+    previewRelational(request: MappingCreate | MappingUpdate) {
+        const endpoint = 'mappingId' in request ? 'previewRelMapping' : 'previewCreateRelMapping';
+        return this.http.post<RelationalResult>(`${this.baseUrl}/${endpoint}`, request);
+    }
+
+    previewDocument(request: DocumentMappingCreate | DocumentMappingUpdate) {
+        const endpoint = 'mappingId' in request ? 'previewDocumentMapping' : 'previewCreateDocumentMapping';
+        return this.http.post<DocumentResult>(`${this.baseUrl}/${endpoint}`, request);
     }
 
     static error(error: any): MappingError {

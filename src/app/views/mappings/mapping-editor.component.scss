@@ -101,7 +101,8 @@
 .rules-table input:not([type="checkbox"]) { width: 100%; }
 .rules-table select { padding-left: .5rem; padding-right: 1.75rem; }
 .editor-footer { margin-top: 1.5rem; padding-top: 1.25rem; border-top: 1px solid var(--cui-border-color, #d8dbe0); }
-.editor-actions { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
+.editor-actions { display: flex; justify-content: flex-end; align-items: center; gap: 1rem; flex-wrap: wrap; }
+.editor-actions > :first-child { margin-inline-end: auto; }
 
 @media (hover: none) {
   .rename-mapping { opacity: 1; }

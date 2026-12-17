@@ -14,6 +14,7 @@ import {WebuiSettingsService} from '../../services/webui-settings.service';
 import {DocumentMappingDetailComponent} from './document-mapping-detail.component';
 import {DocumentMappingRulesComponent} from './document-mapping-rules.component';
 import {MappingUnsavedChangesGuard} from './mapping-unsaved-changes.guard';
+import {MappingPreviewDialogComponent} from './mapping-preview-dialog.component';
 
 @Component({standalone: true, template: 'Mapping list'})
 class MappingListStubComponent {}
@@ -83,6 +84,38 @@ describe('DocumentMappingDetailComponent', () => {
         input.dispatchEvent(new Event('input'));
         harness.detectChanges();
     }
+
+    it('previews valid unsaved rules, shows execution errors and preserves the draft', async () => {
+        const harness = await RouterTestingHarness.create('/views/mappings/document/31');
+        http.expectOne('/api/getMapping').flush(detail);
+        flushMappingList();
+        harness.detectChanges();
+        const component = harness.routeDebugElement.componentInstance as DocumentMappingDetailComponent;
+        expect(component.canSaveNames).toBeFalse();
+        expect(component.canPreview).toBeTrue();
+        component.rules.add();
+        component.rules.fields.at(0).patchValue({sourcePath: 'amount', type: 'DOCUMENT_CONVERT_FIELD', targetPath: 'total', targetType: 'INTEGER'});
+        harness.detectChanges();
+        expect(component.canSaveNames).toBeTrue();
+        expect(component.canPreview).toBeTrue();
+        component.preview();
+        const request = http.expectOne('/api/previewDocumentMapping');
+        expect(request.request.body.documentRules).toEqual(component.rules.value());
+        expect(request.request.body.mappingId).toBe(31);
+        request.flush({code: 'EXECUTION', message: 'Cannot convert amount.', fieldErrors: {total: 'Invalid number.'}},
+            {status: 400, statusText: 'Bad Request'});
+        harness.detectChanges();
+        const dialog = harness.routeDebugElement.query(By.directive(MappingPreviewDialogComponent)).componentInstance as MappingPreviewDialogComponent;
+        expect(dialog.visible).toBeTrue();
+        expect(dialog.error.message).toBe('Cannot convert amount.');
+        expect(dialog.fieldErrors).toEqual(['total: Invalid number.']);
+        dialog.close();
+        expect(component.rules.changed).toBeTrue();
+        expect(component.canSaveNames).toBeTrue();
+        http.expectNone('/api/updateDocumentMapping');
+        component.rules.fields.at(0).controls.targetPath.setValue('');
+        expect(component.canPreview).toBeFalse();
+    });
 
     function collectionName(view: HTMLElement): string {
         return view.querySelector<HTMLInputElement>('#document-mapping-collection-name').value;
@@ -621,7 +654,7 @@ describe('DocumentMappingDetailComponent', () => {
         harness.detectChanges();
         expect(sidebar.setNodes.calls.mostRecent().args[0][0].children.map(node => node.name)).toEqual(['Customer documents']);
         const actions = Array.from(harness.routeNativeElement.querySelectorAll<HTMLButtonElement>('.editor-actions button'));
-        expect(actions.map(button => button.textContent.trim())).toEqual(['Cancel', 'Save']);
+        expect(actions.map(button => button.textContent.trim())).toEqual(['Cancel', 'Preview', 'Save']);
         changeNamespace(harness, 'analytics');
         const switchMapping = router.navigateByUrl('/views/mappings/document/32');
         await new Promise<void>(resolve => setTimeout(resolve, 0));

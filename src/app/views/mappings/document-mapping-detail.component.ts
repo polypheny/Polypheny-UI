@@ -13,6 +13,7 @@ import {DataModel} from '../../models/ui-request.model';
 import {CatalogService} from '../../services/catalog.service';
 import {MappingService} from '../../services/mapping.service';
 import {MappingDiscardDialogComponent} from './mapping-discard-dialog.component';
+import {MappingPreviewDialogComponent} from './mapping-preview-dialog.component';
 import {DocumentMappingDetail, isDocumentMappingDetail, MappingError, mappingKindLabel, readPhysicalSource, MAPPING_KINDS, MappingKind} from './mapping.model';
 import {clearDocumentFieldErrors, DocumentMappingField, DocumentMappingValidation} from './document-mapping-validation';
 import {MappingSidebarService} from './mapping-sidebar.service';
@@ -24,11 +25,12 @@ import {clearDocumentRuleErrors, DocumentRulesEditor} from './document-mapping-r
     selector: 'app-document-mapping-detail',
     standalone: true,
     providers: [DocumentMappingValidation],
-    imports: [CommonModule, ReactiveFormsModule, RouterLink, AlertModule, ButtonModule, CardModule, FormModule, SpinnerModule, MappingDiscardDialogComponent, DocumentMappingRulesComponent],
+    imports: [CommonModule, ReactiveFormsModule, RouterLink, AlertModule, ButtonModule, CardModule, FormModule, SpinnerModule, MappingDiscardDialogComponent, DocumentMappingRulesComponent, MappingPreviewDialogComponent],
     templateUrl: './document-mapping-detail.component.html',
     styleUrls: ['./mapping-editor.component.scss']
 })
 export class DocumentMappingDetailComponent implements OnInit, MappingCanDeactivate {
+    @ViewChild(MappingPreviewDialogComponent, {static: true}) private previewDialog: MappingPreviewDialogComponent;
     private readonly route = inject(ActivatedRoute);
     private readonly router = inject(Router);
     private readonly mappings = inject(MappingService);
@@ -188,8 +190,12 @@ export class DocumentMappingDetailComponent implements OnInit, MappingCanDeactiv
     }
 
     get canSaveNames(): boolean {
+        return this.canPreview && this.hasChanges;
+    }
+
+    get canPreview(): boolean {
         return !!this.detail?.editable && !this.saving && this.saveError?.code !== 'REVISION'
-            && this.names.valid && this.rules.form.valid && this.hasChanges && !this.validation.loadingSummaries && !this.validation.summaryError
+            && this.names.valid && this.rules.form.valid && !this.validation.loadingSummaries && !this.validation.summaryError
             && !Object.keys(this.saveError?.fieldErrors ?? {}).length;
     }
 
@@ -209,6 +215,15 @@ export class DocumentMappingDetailComponent implements OnInit, MappingCanDeactiv
 
     rulesChanged() {
         this.saveError = clearDocumentRuleErrors(this.saveError);
+    }
+
+    preview() {
+        if (!this.canPreview) {
+            return;
+        }
+        this.previewDialog.open(this.mappings.previewDocument({adapterId: this.detail.adapterId, mappingId: this.detail.mappingId,
+            expectedRevision: this.detail.revision, targetNamespaceId: this.names.controls.targetNamespaceId.value,
+            ...(this.rules.changed ? {documentRules: this.rules.value()} : {}), ...this.trimmedNames()}));
     }
 
     saveNames() {

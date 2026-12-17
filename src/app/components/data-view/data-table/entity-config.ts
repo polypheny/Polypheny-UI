@@ -7,4 +7,5 @@ export interface EntityConfig {
     exploring: boolean;
     hideCreateView?: boolean;
     cardRelWidth?: boolean;
+    staticResult?: boolean;
 }

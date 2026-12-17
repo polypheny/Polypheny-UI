@@ -14,6 +14,7 @@ import {MappingSidebarService} from './mapping-sidebar.service';
 import {isDocumentMappingDetail, MappingColumn, MappingColumnCheck, MappingConversionRequest, MappingDetail, MappingDraft, MappingError, MappingSummary, MappingUpdate, mappingDetailLink, mappingKindLabel, PhysicalSourceSelection, readPhysicalSource, mappingUsesSource, MAPPING_KINDS, MappingKind} from './mapping.model';
 
 import {RelationalConstantsEditor} from './relational-mapping-constants';
+import {MappingPreviewDialogComponent} from './mapping-preview-dialog.component';
 
 const COPY_RULE = 'REL_COPY_COLUMN';
 
@@ -32,6 +33,7 @@ interface ConversionCheck {
     styleUrls: ['./mapping-editor.component.scss']
 })
 export class MappingEditorComponent implements OnInit, OnDestroy {
+    @ViewChild(MappingPreviewDialogComponent, {static: true}) private previewDialog: MappingPreviewDialogComponent;
     readonly constants = new RelationalConstantsEditor();
 
     get canAddConstant(): boolean {
@@ -317,7 +319,11 @@ export class MappingEditorComponent implements OnInit, OnDestroy {
     }
 
     get canSave(): boolean {
-        return this.canEdit && (this.dirty || this.isCreate) && this.form.valid && !this.constants.form.invalid && !this.saving && !this.conflict
+        return this.canPreview && (this.dirty || this.isCreate);
+    }
+
+    get canPreview(): boolean {
+        return this.canEdit && this.form.valid && !this.constants.form.invalid && !this.saving && !this.conflict
             && !this.summariesLoading && !this.summaryError && !Object.keys(this.saveError?.fieldErrors || {}).length;
     }
 
@@ -851,6 +857,18 @@ export class MappingEditorComponent implements OnInit, OnDestroy {
     private normalizeName(name: string, detail: MappingDetail): string {
         const caseSensitive = detail === this.detail ? this.targetNamespace?.caseSensitive ?? detail.namespaceCaseSensitive : detail.namespaceCaseSensitive;
         return caseSensitive ? name.trim() : name.trim().toLowerCase();
+    }
+
+    preview() {
+        if (!this.canPreview) {
+            return;
+        }
+        const draft = {...this.draft(), adapterId: this.adapterId, expectedRevision: this.detail.revision};
+        this.previewDialog.open(this.mappings.previewRelational(this.isCreate
+            ? {...draft, targetEntityId: this.draftSourceEntityId ?? this.detail.targetEntityId,
+                ...(this.existingTargetEntityId == null ? {} : {existingTargetEntityId: this.existingTargetEntityId}),
+                ...(this.draftSourceAllocationId == null ? {} : {sourceAllocationId: this.draftSourceAllocationId})}
+            : {...draft, mappingId: this.detail.mappingId}));
     }
 
     save() {

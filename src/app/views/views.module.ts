@@ -19,6 +19,7 @@ import {QueryingComponent} from './querying/querying.component';
 import {AutocompleteLibModule} from 'angular-ng-autocomplete';
 import {AdaptersComponent} from './adapters/adapters.component';
 import {MappingEditorComponent} from './mappings/mapping-editor.component';
+import {MappingPreviewDialogComponent} from './mappings/mapping-preview-dialog.component';
 import {MappingManagementComponent} from './mappings/mapping-management.component';
 import {RefinementOptionsComponent} from './querying/graphical-querying/refinement-options/refinement-options.component';
 import {AboutComponent} from './about/about.component';
@@ -164,7 +165,8 @@ import {NgChartsModule} from 'ng2-charts';
         CollapseDirective,
         ButtonToolbarComponent,
         AlertComponent,
-        NgChartsModule
+        NgChartsModule,
+        MappingPreviewDialogComponent
     ],
     declarations: [
         EditColumnsComponent,

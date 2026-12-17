@@ -1,4 +1,4 @@
-import {Component, computed, effect, EventEmitter, inject, Input, OnDestroy, OnInit, Signal, signal, untracked, WritableSignal} from '@angular/core';
+import {Component, computed, effect, EventEmitter, inject, Injector, Input, OnDestroy, OnInit, runInInjectionContext, Signal, signal, untracked, WritableSignal} from '@angular/core';
 import {RelationalResult, Result, UiColumnDefinition} from '../models/result-set.model';
 import {WebuiSettingsService} from '../../../services/webui-settings.service';
 import {CatalogService} from '../../../services/catalog.service';
@@ -36,8 +36,9 @@ export abstract class DataTemplateComponent implements OnInit, OnDestroy {
     protected readonly _crud: CrudService = inject(CrudService);
     protected readonly _toast: ToasterService = inject(ToasterService);
     protected readonly _types: DbmsTypesService = inject(DbmsTypesService);
+    private readonly injector = inject(Injector);
 
-    protected readonly webSocket: WebSocket;
+    protected webSocket: WebSocket;
 
     @Input() set inputConfig(config: EntityConfig) {
         if (!config) {
@@ -90,11 +91,10 @@ export abstract class DataTemplateComponent implements OnInit, OnDestroy {
 
 
     protected constructor() {
-        this.webSocket = new WebSocket();
-        this._route.params.subscribe(route => {
+        this.subscriptions.add(this._route.params.subscribe(route => {
             this.currentRoute.set(route['id']);
             this.stopEditing();
-        });
+        }));
 
         this.entity = computed(() => {
             const catalog = this._catalog.listener();
@@ -122,6 +122,10 @@ export abstract class DataTemplateComponent implements OnInit, OnDestroy {
     }
 
     ngOnInit() {
+        if (this.entityConfig().staticResult) {
+            return;
+        }
+        this.webSocket = runInInjectionContext(this.injector, () => new WebSocket());
         //this._sidebar.open();
         //listen to results
         this.initWebsocket();
@@ -133,7 +137,7 @@ export abstract class DataTemplateComponent implements OnInit, OnDestroy {
         }
 
         //listen to parameter changes
-        this._route.params.subscribe((params) => {
+        this.subscriptions.add(this._route.params.subscribe((params) => {
             this.currentPage.set(+this._route.snapshot.paramMap.get('page') || 1);
 
             this.$result?.update(res => {
@@ -144,12 +148,12 @@ export abstract class DataTemplateComponent implements OnInit, OnDestroy {
                 return res;
             });
 
-        });
+        }));
     }
 
     ngOnDestroy() {
         this.subscriptions.unsubscribe();
-        this.webSocket.close();
+        this.webSocket?.close();
     }
 
 
