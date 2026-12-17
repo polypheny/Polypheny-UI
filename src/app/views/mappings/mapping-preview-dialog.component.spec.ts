@@ -54,6 +54,64 @@ describe('MappingPreviewDialogComponent', () => {
             expect(component.visible).toBeFalse();
             expect(request.observed).toBeFalse();
         });
+
+        it(`moves the ${dataModel} preview by its header within the viewport and resets on reopening`, fakeAsync(() => {
+            const fixture = TestBed.createComponent(MappingPreviewDialogComponent);
+            const component = fixture.componentInstance;
+            component.open(new Subject<any>());
+            fixture.detectChanges();
+            flush();
+            fixture.detectChanges();
+            const root: HTMLElement = fixture.nativeElement;
+            const dialog = root.querySelector<HTMLElement>('.modal-dialog');
+            const header = root.querySelector<HTMLElement>('.modal-header');
+            const body = root.querySelector<HTMLElement>('.modal-body');
+            const initial = dialog.getBoundingClientRect();
+            const drag = (target: HTMLElement, dx: number, dy: number) => {
+                const bounds = target.getBoundingClientRect();
+                const x = bounds.left + 20;
+                const y = bounds.top + 20;
+                target.dispatchEvent(new MouseEvent('mousedown', {bubbles: true, button: 0, buttons: 1, detail: 1, clientX: x, clientY: y}));
+                for (const step of [0.5, 1]) {
+                    document.dispatchEvent(new MouseEvent('mousemove', {bubbles: true, buttons: 1, clientX: x + dx * step, clientY: y + dy * step}));
+                }
+                document.dispatchEvent(new MouseEvent('mouseup', {bubbles: true, button: 0, clientX: x + dx, clientY: y + dy}));
+                fixture.detectChanges();
+                flush();
+                fixture.detectChanges();
+            };
+
+            drag(body, 40, 30);
+            expect(dialog.getBoundingClientRect().left).toBeCloseTo(initial.left, 0);
+            expect(dialog.getBoundingClientRect().top).toBeCloseTo(initial.top, 0);
+            drag(header, 40, 30);
+            const moved = dialog.getBoundingClientRect();
+            expect(moved.left).toBeGreaterThan(initial.left);
+            expect(moved.top).toBeGreaterThan(initial.top);
+            expect(moved.width).toBeCloseTo(initial.width, 0);
+            expect(moved.height).toBeCloseTo(initial.height, 0);
+            expect(getComputedStyle(header).cursor).toBe('move');
+            expect(getComputedStyle(dialog).resize).toBe('both');
+
+            drag(header, -window.innerWidth * 2, -window.innerHeight * 2);
+            expect(dialog.getBoundingClientRect().left).toBeGreaterThanOrEqual(-1);
+            expect(dialog.getBoundingClientRect().top).toBeGreaterThanOrEqual(-1);
+            drag(header, window.innerWidth * 2, window.innerHeight * 2);
+            expect(dialog.getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth + 1);
+            expect(dialog.getBoundingClientRect().bottom).toBeLessThanOrEqual(window.innerHeight + 1);
+
+            component.close();
+            fixture.detectChanges();
+            flush();
+            component.open(new Subject<any>());
+            fixture.detectChanges();
+            flush();
+            fixture.detectChanges();
+            expect(dialog.getBoundingClientRect().left).toBeCloseTo(initial.left, 0);
+            expect(dialog.getBoundingClientRect().top).toBeCloseTo(initial.top, 0);
+            fixture.destroy();
+            flush();
+        }));
     }
 
     it('cancels closed previews and clears stale errors and results on reopening', () => {
@@ -155,6 +213,27 @@ describe('Mapping preview data presentation', () => {
         fixture.destroy();
         flush();
     }));
+
+    it('shows relational conversion errors in their cells while retaining successful values', () => {
+        const fixture = TestBed.createComponent(MappingPreviewDialogComponent);
+        const request = new Subject<any>();
+        fixture.componentInstance.open(request);
+        const message = "Mapping 'Draft', column 'amount': cannot convert invalid to INTEGER";
+        request.next({dataModel: DataModel.RELATIONAL, queryType: QueryType.DQL, currentPage: 1, highestPage: 1,
+            header: [{name: 'id', dataType: 'INTEGER'}, {name: 'amount', dataType: 'INTEGER'}, {name: 'origin', dataType: 'VARCHAR'}],
+            data: [['1', null, 'CRM'], ['2', '42', 'CRM']], cellErrors: {0: {1: message}}});
+        fixture.detectChanges();
+        fixture.detectChanges();
+        const root: HTMLElement = fixture.nativeElement;
+        const error = root.querySelector<HTMLDetailsElement>('#data-table tbody details');
+        expect(error.querySelector('summary').textContent).toBe('Conversion error');
+        expect(error.textContent).toContain(message);
+        expect(root.querySelectorAll('#data-table tbody tr').length).toBe(2);
+        expect(root.textContent).toContain('42');
+        expect(root.textContent).toContain('CRM');
+        expect(fixture.componentInstance.error).toBeNull();
+        fixture.destroy();
+    });
 
     it('keeps long document results inside the same bounded dialog', fakeAsync(() => {
         const fixture = TestBed.createComponent(MappingPreviewDialogComponent);

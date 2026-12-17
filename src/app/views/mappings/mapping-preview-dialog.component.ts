@@ -1,4 +1,5 @@
 import {CommonModule} from '@angular/common';
+import {CdkDrag, CdkDragHandle} from '@angular/cdk/drag-drop';
 import {Component, ElementRef, OnDestroy, ViewChild} from '@angular/core';
 import {AlertModule, ButtonModule, ModalModule, SpinnerModule} from '@coreui/angular';
 import {Observable, Subscription} from 'rxjs';
@@ -11,12 +12,14 @@ import {MappingError} from './mapping.model';
 @Component({
     selector: 'app-mapping-preview-dialog',
     standalone: true,
-    imports: [CommonModule, AlertModule, ButtonModule, ModalModule, SpinnerModule, ComponentsModule],
+    imports: [CommonModule, CdkDrag, CdkDragHandle, AlertModule, ButtonModule, ModalModule, SpinnerModule, ComponentsModule],
     styleUrls: ['./mapping-preview-dialog.component.scss'],
     template: `
         <c-modal #previewModal class="mapping-preview-modal" [scrollable]="true" [visible]="visible" (visibleChange)="!$event && close()"
                  aria-labelledby="mapping-preview-title">
-            <c-modal-header><h4 cModalTitle id="mapping-preview-title">Mapping preview</h4></c-modal-header>
+            <c-modal-header cdkDrag cdkDragHandle cdkDragRootElement=".modal-dialog" cdkDragBoundary=".mapping-preview-modal">
+                <h4 cModalTitle id="mapping-preview-title">Mapping preview</h4>
+            </c-modal-header>
             <c-modal-body>
                 <div *ngIf="loading" role="status"><c-spinner size="sm"></c-spinner> Loading preview…</div>
                 <c-alert *ngIf="error" color="danger" role="alert">
@@ -34,6 +37,7 @@ import {MappingError} from './mapping.model';
 })
 export class MappingPreviewDialogComponent implements OnDestroy {
     @ViewChild('previewModal', {read: ElementRef, static: true}) private modal: ElementRef<HTMLElement>;
+    @ViewChild(CdkDrag, {static: true}) private drag: CdkDrag;
     visible = false;
     loading = false;
     result: Result<any, any>;
@@ -49,6 +53,7 @@ export class MappingPreviewDialogComponent implements OnDestroy {
 
     open(request: Observable<Result<any, any>>) {
         this.request?.unsubscribe();
+        this.drag?.reset();
         const dialog = this.modal?.nativeElement.querySelector<HTMLElement>('.modal-dialog');
         dialog?.style.removeProperty('width');
         dialog?.style.removeProperty('height');

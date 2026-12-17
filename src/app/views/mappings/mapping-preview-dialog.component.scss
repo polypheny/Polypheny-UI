@@ -11,6 +11,7 @@
     margin: 1rem auto;
     overflow: hidden;
     resize: both;
+    transition: none;
     pointer-events: auto;
   }
 
@@ -25,6 +26,11 @@
 
   .modal-header, .modal-footer {
     flex: 0 0 auto;
+  }
+
+  .modal-header {
+    cursor: move;
+    user-select: none;
   }
 
   .modal-body {
