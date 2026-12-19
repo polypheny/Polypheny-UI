@@ -109,19 +109,20 @@
                                         <col class="nullable-column">
                                     </colgroup>
                                     <colgroup>
-                                        <col class="rule-cell">
+                                        <col class="rule-cell" [style.width.ch]="ruleColumnWidth">
                                     </colgroup>
                                     <colgroup>
                                         <col class="target-name">
-                                        <col class="target-type">
+                                        <col class="target-type" [style.width.ch]="typeColumnWidth">
                                         <col class="check-column">
                                         <col class="nullable-column">
+                                        <col class="default-column">
                                     </colgroup>
                                     <thead>
                                         <tr class="rules-group-headings">
                                             <th scope="colgroup" colspan="5"><h5 class="mapping-section-title mb-0">Source Fields</h5></th>
                                             <td aria-hidden="true"></td>
-                                            <th scope="colgroup" colspan="4"><h5 class="mapping-section-title mb-0">Target Fields</h5></th>
+                                            <th scope="colgroup" colspan="5"><h5 class="mapping-section-title mb-0">Target Fields</h5></th>
                                         </tr>
                                         <tr>
                                             <th scope="col" class="include-column"><label class="include-all" tabindex="0" [tooltip]="rulesError()" container="body" placement="top" triggers="mouseenter:mouseleave focusin:focusout"><input cFormCheckInput type="checkbox" [checked]="includedCount === detail.columns.length" [indeterminate]="includedCount > 0 && includedCount < detail.columns.length" [disabled]="!canEdit || schemaLocked" (change)="setAllIncluded($event.target.checked)" aria-label="Include all fields"> Inc.</label></th>
@@ -136,6 +137,7 @@
                                                 triggers="mouseenter:mouseleave focusin:focusout"
                                                 tooltip="Conversions are checked against up to 10 source records. Other records may still contain errors.">Check</th>
                                             <th scope="col" class="nullable-column">Nullable</th>
+                                            <th scope="col" class="default-column">Default</th>
                                         </tr>
                                     </thead>
                                     <ng-container formArrayName="columns">
@@ -184,19 +186,21 @@
                                                     <option *ngFor="let type of column.targetTypeOptions" [value]="type">{{ targetTypeOptionLabel(column, i, type) }}</option>
                                                 </select>
                                                 <ng-template #targetTypeDisplay>{{ targetColumn(i)?.typeDisplay }}</ng-template>
-                                                <ng-container *ngIf="columns.at(i).get('targetType').enabled && typeParameters(i) as parameters">
-                                                    <label [for]="'target-precision-' + column.logicalColumnId">{{ columns.at(i).get('targetType').value === 'DECIMAL' ? 'Precision' : 'Length' }}</label>
-                                                    <input cFormControl type="number" formControlName="targetPrecision" step="1"
-                                                           [id]="'target-precision-' + column.logicalColumnId" [min]="parameters.minPrecision" [max]="parameters.maxPrecision"
-                                                           [attr.placeholder]="parameters.defaultPrecision" [class.is-invalid]="columnError(i, 'targetPrecision')"
-                                                           [tooltip]="columnTooltipError(i, 'targetPrecision')" container="body" placement="top" triggers="mouseenter:mouseleave focusin:focusout">
-                                                    <ng-container *ngIf="parameters.maxScale != null">
+                                                <div *ngIf="columns.at(i).get('targetType').enabled && typeParameters(i) as parameters" class="type-parameters">
+                                                    <div class="type-parameter">
+                                                        <label [for]="'target-precision-' + column.logicalColumnId">{{ columns.at(i).get('targetType').value === 'DECIMAL' ? 'Precision' : 'Length' }}</label>
+                                                        <input cFormControl type="number" formControlName="targetPrecision" step="1"
+                                                               [id]="'target-precision-' + column.logicalColumnId" [min]="parameters.minPrecision" [max]="parameters.maxPrecision"
+                                                               [attr.placeholder]="parameters.defaultPrecision" [class.is-invalid]="columnError(i, 'targetPrecision')"
+                                                               [tooltip]="columnTooltipError(i, 'targetPrecision')" container="body" placement="top" triggers="mouseenter:mouseleave focusin:focusout">
+                                                    </div>
+                                                    <div *ngIf="parameters.maxScale != null" class="type-parameter">
                                                         <label [for]="'target-scale-' + column.logicalColumnId">Scale</label>
                                                         <input cFormControl type="number" formControlName="targetScale" step="1" min="0" [max]="parameters.maxScale"
                                                                [id]="'target-scale-' + column.logicalColumnId" [attr.placeholder]="parameters.defaultScale" [class.is-invalid]="columnError(i, 'targetScale')"
                                                                [tooltip]="columnTooltipError(i, 'targetScale')" container="body" placement="top" triggers="mouseenter:mouseleave focusin:focusout">
-                                                    </ng-container>
-                                                </ng-container>
+                                                    </div>
+                                                </div>
                                             </td>
                                             <td *ngIf="firstSource" class="check-column" [attr.rowspan]="column.physicalReferences.length || 1" aria-live="polite">
                                                 <ng-container *ngIf="conversionChecks[column.logicalColumnId] as check">
@@ -218,6 +222,37 @@
                                                 <ng-template #targetNullableDisplay>
                                                     <input cFormCheckInput type="checkbox" [checked]="targetColumn(i)?.nullable" disabled [attr.aria-label]="'Nullable ' + column.logicalName">
                                                 </ng-template>
+                                            </td>
+                                            <td *ngIf="firstSource" class="default-column" [attr.rowspan]="column.physicalReferences.length || 1">
+                                                <div *ngIf="defaultRelevant(i)" class="default-editor">
+                                                    <label class="default-option">
+                                                        <input cFormCheckInput class="default-enable" type="checkbox" formControlName="defaultEnabled"
+                                                               [attr.aria-label]="defaultTooltip(i) + ' for ' + column.logicalName">
+                                                        {{ defaultTooltip(i) }}
+                                                    </label>
+                                                    <div *ngIf="columns.at(i).get('defaultEnabled').value" class="default-fields">
+                                                        <select cSelect formControlName="defaultType" [attr.aria-label]="'Default option for ' + column.logicalName"
+                                                                [class.is-invalid]="columns.at(i).get('defaultType').value !== 'VALUE' && columnError(i, 'defaultValue')"
+                                                                [tooltip]="columns.at(i).get('defaultType').value !== 'VALUE' ? columnError(i, 'defaultValue') : null" container="body">
+                                                            <option value="VALUE">Value</option>
+                                                            <option value="ERROR">Error</option>
+                                                            <option *ngIf="columns.at(i).get('ruleType').value === 'REL_CONVERT_COLUMN' && columns.at(i).get('targetNullable').value" value="NULL">Null</option>
+                                                        </select>
+                                                        <input *ngIf="columns.at(i).get('defaultType').value !== 'VALUE'" cFormControl
+                                                               value="" disabled
+                                                               [attr.aria-label]="'Default value for ' + column.logicalName" [class.is-invalid]="columnError(i, 'defaultValue')"
+                                                               [attr.aria-invalid]="!!columnError(i, 'defaultValue')" [tooltip]="columnError(i, 'defaultValue')" container="body">
+                                                        <select *ngIf="columns.at(i).get('defaultType').value === 'VALUE' && defaultValueType(columns.at(i)) === 'BOOLEAN'" cSelect formControlName="defaultValue"
+                                                                [attr.aria-label]="'Default value for ' + column.logicalName" [class.is-invalid]="columnError(i, 'defaultValue')"
+                                                                [attr.aria-invalid]="!!columnError(i, 'defaultValue')" [tooltip]="columnError(i, 'defaultValue')" container="body">
+                                                            <option [ngValue]="null" disabled hidden>Value</option><option value="true">true</option><option value="false">false</option>
+                                                        </select>
+                                                        <input *ngIf="columns.at(i).get('defaultType').value === 'VALUE' && defaultValueType(columns.at(i)) !== 'BOOLEAN'" cFormControl formControlName="defaultValue"
+                                                               [attr.inputmode]="defaultValueType(columns.at(i)) === 'NUMBER' ? 'decimal' : null"
+                                                               [attr.aria-label]="'Default value for ' + column.logicalName" [class.is-invalid]="columnError(i, 'defaultValue')"
+                                                               [attr.aria-invalid]="!!columnError(i, 'defaultValue')" [tooltip]="columnError(i, 'defaultValue')" container="body" placeholder="Value">
+                                                    </div>
+                                                </div>
                                             </td>
                                         </tr>
                                     </tbody>

@@ -508,9 +508,9 @@ describe('MappingEditorComponent', () => {
         expect(mappings.validateConversions).toHaveBeenCalledTimes(4);
         first.get('ruleType').setValue('REL_COPY_COLUMN');
         tick(300);
-        expect(component.conversionChecks[101]).toBeUndefined();
+        expect(component.conversionChecks[101].status).toBe('passed');
         expect(component.conversionChecks[102]).toBe(secondCheck);
-        expect(mappings.validateConversions).toHaveBeenCalledTimes(4);
+        expect(mappings.validateConversions).toHaveBeenCalledTimes(5);
     }));
 
     it('cancels only the changed field request while other checks finish independently', fakeAsync(() => {
@@ -554,7 +554,7 @@ describe('MappingEditorComponent', () => {
             expectedRevision: 'original', columns: [{logicalColumnId: 101, logicalName: 'id', included: true,
                 ruleType: 'REL_CONVERT_COLUMN', targetType: 'INTEGER'}]});
         const headers = Array.from(fixture.nativeElement.querySelectorAll('thead tr:last-child th')).map((header: HTMLElement) => header.textContent.trim());
-        expect(headers.slice(-4)).toEqual(['Name', 'Type', 'Check', 'Nullable']);
+        expect(headers.slice(-5)).toEqual(['Name', 'Type', 'Check', 'Nullable', 'Default']);
         const errorIcon: HTMLButtonElement = fixture.nativeElement.querySelector('.conversion-error');
         errorIcon.dispatchEvent(new Event('mouseenter'));
         tick();
@@ -669,42 +669,569 @@ describe('MappingEditorComponent', () => {
         expect(component.conversionChecks[101]).toBe(conversionCheck);
     }));
 
-    it('ignores Copy, nullability changes and field renames in conversion validation', fakeAsync(() => {
+    it('checks Copy nullability and includes nullability in conversion requests', fakeAsync(() => {
+        mappings.validateConversions.and.returnValue(of({columns: [{logicalColumnId: 101, checkedRecords: 10, errors: []}]}));
         loadConversionField();
         const row = component.columns.at(0);
         tick(300);
-        expect(mappings.validateConversions).not.toHaveBeenCalled();
-        expect(component.conversionChecks[101]).toBeUndefined();
+        expect(mappings.validateConversions).toHaveBeenCalledTimes(1);
         row.get('targetNullable').setValue(true);
-        row.get('targetNullable').setValue(false);
         tick(300);
-        expect(mappings.validateConversions).not.toHaveBeenCalled();
-        const conversionError = {code: 'EXECUTION', message: 'Cannot convert the source value to INTEGER.'};
-        mappings.validateConversions.and.returnValue(of({columns: [{logicalColumnId: 101, checkedRecords: 10,
-            errors: [{recordNumber: 2, error: conversionError}]}]}));
+        expect(component.conversionChecks[101]).toBeUndefined();
         row.get('ruleType').setValue('REL_CONVERT_COLUMN');
         row.get('targetType').setValue('INTEGER');
-        expect(component.conversionChecks[101].status).toBe('checking');
         tick(300);
-        expect(mappings.validateConversions).toHaveBeenCalledTimes(1);
-        expect(mappings.validateConversions.calls.mostRecent().args[0].columns[0].ruleType).toBe('REL_CONVERT_COLUMN');
-        expect(mappings.validateConversions.calls.mostRecent().args[0].columns[0]).not.toEqual(jasmine.objectContaining({targetNullable: jasmine.anything()}));
-        expect(component.conversionChecks[101].status).toBe('failed');
-        const previousCheck = component.conversionChecks[101];
-        for (const nullable of [true, false]) {
-            row.get('targetNullable').setValue(nullable);
-            tick(300);
-            expect(component.conversionChecks[101]).toBe(previousCheck);
-            expect(mappings.validateConversions).toHaveBeenCalledTimes(1);
-        }
+        expect(mappings.validateConversions.calls.mostRecent().args[0].columns[0].targetNullable).toBeTrue();
+        row.get('targetNullable').setValue(false);
+        tick(300);
+        expect(mappings.validateConversions.calls.mostRecent().args[0].columns[0].targetNullable).toBeUndefined();
+        const count = mappings.validateConversions.calls.count();
         row.get('logicalName').setValue('renamed_id');
         tick(300);
-        expect(component.conversionChecks[101]).toBe(previousCheck);
-        expect(mappings.validateConversions).toHaveBeenCalledTimes(1);
+        expect(mappings.validateConversions.calls.count()).toBe(count);
+    }));
+
+    it('keeps irrelevant Default cells completely empty', () => {
+        const cells = fixture.nativeElement.querySelectorAll('.rules-table tbody .default-column');
+        expect(cells.length).toBe(2);
+        for (const cell of cells) {
+            expect(cell.textContent.trim()).toBe('');
+            expect(cell.querySelector('input, select')).toBeNull();
+        }
+    });
+
+    it('shows equal-width default controls below the checkbox only when selected for Copy and Convert', () => {
+        loadConversionField();
+        const row = component.columns.at(0);
+        const root: HTMLElement = fixture.nativeElement;
+        const selector = '[aria-label="Default value for id"]';
+        const checkbox = root.querySelector<HTMLInputElement>('.default-enable');
+        expect(root.querySelector('.default-fields')).toBeNull();
+        expect(checkbox.closest('label').textContent.trim()).toBe('Set if null');
+        checkbox.click();
+        fixture.detectChanges();
+        const input = root.querySelector<HTMLInputElement>(selector);
+        const options: HTMLSelectElement = root.querySelector('[aria-label="Default option for id"]');
+        expect(Array.from(options.options, option => option.text)).toEqual(['Value', 'Error']);
+        expect(options.value).toBe('VALUE');
+        expect(options.disabled).toBeFalse();
+        expect(options.getBoundingClientRect().top).toBeGreaterThan(checkbox.getBoundingClientRect().bottom);
+        expect(Math.abs(options.getBoundingClientRect().top - input.getBoundingClientRect().top)).toBeLessThan(1);
+        expect(Math.abs(options.getBoundingClientRect().width - input.getBoundingClientRect().width)).toBeLessThan(1);
+        expect(input.disabled).toBeFalse();
+        row.get('defaultValue').setValue('unknown');
+        checkbox.click();
+        fixture.detectChanges();
+        expect(root.querySelector('.default-fields')).toBeNull();
+        expect(row.get('defaultValue').value).toBeNull();
+        expect((component as any).draft().columns[0].defaultValue).toBeUndefined();
+
+        row.get('ruleType').setValue('REL_CONVERT_COLUMN');
+        row.get('targetType').setValue('INTEGER');
+        row.get('targetNullable').setValue(true);
+        fixture.detectChanges();
+        expect(checkbox.closest('label').textContent.trim()).toBe('Set if failed');
+        expect(root.querySelector('.default-fields')).toBeNull();
+        checkbox.click();
+        fixture.detectChanges();
+        const convertOptions = root.querySelector<HTMLSelectElement>('[aria-label="Default option for id"]');
+        expect(Array.from(convertOptions.options, option => option.text)).toEqual(['Value', 'Error', 'Null']);
+        expect(convertOptions.disabled).toBeFalse();
+        expect(root.querySelector<HTMLInputElement>(selector).disabled).toBeFalse();
+        row.get('targetNullable').setValue(false);
+        fixture.detectChanges();
+        expect(Array.from(convertOptions.options, option => option.text)).toEqual(['Value', 'Error']);
+        row.get('targetNullable').setValue(true);
+        fixture.detectChanges();
+        expect(Array.from(convertOptions.options, option => option.text)).toEqual(['Value', 'Error', 'Null']);
+        checkbox.click();
+        fixture.detectChanges();
+        expect(root.querySelector('.default-fields')).toBeNull();
+    });
+
+    it('offers one default for Copy nullability changes and Convert errors', () => {
+        loadConversionField();
+        const row = component.columns.at(0);
+        expect(component.defaultRelevant(0)).toBeTrue();
+        row.get('defaultEnabled').setValue(true);
+        expect(component.columnError(0, 'defaultValue')).toBeTruthy();
+        row.get('defaultValue').setValue('unknown');
+        expect((component as any).draft().columns[0].defaultValue).toBe('unknown');
+        row.get('targetNullable').setValue(true);
+        fixture.detectChanges();
+        expect(component.defaultRelevant(0)).toBeFalse();
+        expect((component as any).draft().columns[0].defaultValue).toBeUndefined();
+        row.get('ruleType').setValue('REL_CONVERT_COLUMN');
+        row.get('targetType').setValue('INTEGER');
+        row.get('defaultEnabled').setValue(true);
+        row.get('defaultValue').setValue('0');
+        expect((component as any).draft().columns[0].defaultValue).toBe(0);
+        row.get('defaultType').setValue('NULL');
+        expect((component as any).draft().columns[0].defaultValue).toBeNull();
+        fixture.detectChanges();
+        const nullable: HTMLInputElement = fixture.nativeElement.querySelector('[aria-label="Nullable id"]');
+        nullable.click();
+        fixture.detectChanges();
+        expect(row.get('targetNullable').value).toBeFalse();
+        expect(row.get('defaultEnabled').value).toBeTrue();
+        expect(row.get('defaultType').value).toBe('VALUE');
+        expect(row.get('defaultValue').value).toBeNull();
+        const options: HTMLSelectElement = fixture.nativeElement.querySelector('[aria-label="Default option for id"]');
+        expect(options.value).toBe('VALUE');
+        expect(Array.from(options.options, option => option.text)).toEqual(['Value', 'Error']);
+        const input: HTMLInputElement = fixture.nativeElement.querySelector('[aria-label="Default value for id"]');
+        expect(input.value).toBe('');
+        expect(input.disabled).toBeFalse();
+        expect(component.columnError(0, 'defaultValue')).toContain('Enter a valid default value for INTEGER');
+        expect(component.canSave).toBeFalse();
+        row.get('defaultValue').setValue('0');
+        expect(component.columnError(0, 'defaultValue')).toBeNull();
+        row.get('targetNullable').setValue(true);
+        row.get('defaultType').setValue('NULL');
+        expect(row.get('defaultType').value).toBe('NULL');
         row.get('ruleType').setValue('REL_COPY_COLUMN');
+        fixture.detectChanges();
+        expect(row.get('defaultType').value).toBe('VALUE');
+        expect(row.get('defaultValue').value).toBeNull();
+        expect(component.defaultRelevant(0)).toBeFalse();
+        expect(fixture.nativeElement.querySelector('.default-fields')).toBeNull();
+        row.get('targetNullable').setValue(false);
+        row.get('defaultEnabled').setValue(true);
+        fixture.detectChanges();
+        const copyOptions: HTMLSelectElement = fixture.nativeElement.querySelector('[aria-label="Default option for id"]');
+        const copyValue: HTMLInputElement = fixture.nativeElement.querySelector('[aria-label="Default value for id"]');
+        expect(copyOptions.value).toBe('VALUE');
+        expect(copyValue.value).toBe('');
+    });
+
+    [
+        {type: 'GEOMETRY', invalid: '111', valid: 'POINT (1 1)', message: 'Enter a default matching GEOMETRY: Invalid WKT geometry.'},
+        {type: 'JSON', invalid: '{', valid: '{"ok":true}', message: 'Enter a default matching JSON: Invalid JSON value.'},
+        {type: 'DATE', invalid: '111', valid: '2000-01-01', message: 'Enter a default matching DATE: Invalid date.'},
+        {type: 'BIGINT', invalid: '9223372036854775808', valid: '123', message: 'Enter a default matching BIGINT: BigInteger out of long range.'},
+        {type: 'DECIMAL', invalid: '1234.5', valid: '1.2', message: 'Enter a default matching DECIMAL(3, 1): Decimal precision exceeded.'}
+    ].forEach(example => it(`highlights invalid ${example.type} defaults and blocks Save until validated`, fakeAsync(() => {
+        const requests: Subject<any>[] = [];
+        mappings.validateConversions.and.callFake(payload => {
+            if (!('defaultValue' in payload.columns[0])) { return of({columns: [{logicalColumnId: 101, checkedRecords: 10, errors: []}]}); }
+            const request = new Subject<any>();
+            requests.push(request);
+            return request;
+        });
+        loadConversionField();
+        detail.columns[0].targetTypeOptions.push(example.type);
+        component.ruleOptions.find(rule => rule.type === 'REL_CONVERT_COLUMN').supportedTargetTypes.push(example.type);
+        const row = component.columns.at(0);
+        row.get('ruleType').setValue('REL_CONVERT_COLUMN');
+        row.get('targetType').setValue(example.type);
+        if (example.type === 'DECIMAL') { row.patchValue({targetPrecision: 3, targetScale: 1}); }
+        row.get('defaultEnabled').setValue(true);
+        row.get('defaultValue').setValue(example.invalid);
+        expect(component.canSave).toBeFalse();
         tick(300);
-        expect(component.conversionChecks[101]).toBeUndefined();
-        expect(mappings.validateConversions).toHaveBeenCalledTimes(1);
+        expect(requests.length).toBe(1);
+        expect(component.canSave).toBeFalse();
+        requests[0].error({status: 400, error: {code: 'VALIDATION', message: 'Correct the highlighted mapping fields.',
+            fieldErrors: {'columns.101.defaultValue': example.message}}});
+        fixture.detectChanges();
+        const input: HTMLInputElement = fixture.nativeElement.querySelector('[aria-label="Default value for id"]');
+        expect(input.classList.contains('is-invalid')).toBeTrue();
+        expect(input.getAttribute('aria-invalid')).toBe('true');
+        expect(tooltipFor('[aria-label="Default value for id"]').tooltip).toBe(example.message);
+        expect(fixture.nativeElement.querySelector('.check-column .conversion-error')).toBeNull();
+        expect(fixture.nativeElement.querySelector('button[type="submit"]').disabled).toBeTrue();
+        expect(component.canPreview).toBeFalse();
+        component.save();
+        expect(mappings.update).not.toHaveBeenCalled();
+        if (example.type === 'GEOMETRY') {
+            input.dispatchEvent(new Event('focusin'));
+            tick();
+            fixture.detectChanges();
+            expect(document.body.querySelector('.tooltip-inner').textContent).toBe(example.message);
+            input.dispatchEvent(new Event('focusout'));
+            row.get('logicalName').setValue('renamed_id');
+            component.form.get('logicalTableName').setValue('renamed_customers');
+            expect(component.canSave).toBeFalse();
+            expect(component.columnError(0, 'defaultValue')).toBe(example.message);
+        }
+        row.get('defaultValue').setValue(example.valid);
+        expect(component.canSave).toBeFalse();
+        tick(300);
+        expect(requests.length).toBe(2);
+        requests[1].next({columns: [{logicalColumnId: 101, checkedRecords: 10, defaultedRecords: 2, errors: []}]});
+        requests[1].complete();
+        fixture.detectChanges();
+        expect(input.classList.contains('is-invalid')).toBeFalse();
+        expect(tooltipFor('[aria-label="Default value for id"]').tooltip).toBeNull();
+        expect(component.canSave).toBeTrue();
+        expect(fixture.nativeElement.querySelector('button[type="submit"]').disabled).toBeFalse();
+    })));
+
+    it('clears default validation errors when the default is disabled', fakeAsync(() => {
+        mappings.validateConversions.and.callFake(request => 'defaultValue' in request.columns[0]
+            ? throwError(() => ({status: 400, error: {code: 'VALIDATION', message: 'Correct the highlighted mapping fields.',
+                fieldErrors: {'columns.101.defaultValue': 'Enter a default matching INTEGER: BigInteger out of int range.'}}}))
+            : of({columns: [{logicalColumnId: 101, checkedRecords: 10, errors: []}]}));
+        loadConversionField();
+        const row = component.columns.at(0);
+        row.get('ruleType').setValue('REL_CONVERT_COLUMN');
+        row.get('targetType').setValue('INTEGER');
+        row.get('defaultEnabled').setValue(true);
+        row.get('defaultValue').setValue('2147483648');
+        tick(300);
+        expect(component.canSave).toBeFalse();
+        mappings.validateConversions.and.returnValue(of({columns: [{logicalColumnId: 101, checkedRecords: 10,
+            errors: [{recordNumber: 1, error: {code: 'EXECUTION', message: 'Cannot convert the source value.'}}]}]}));
+        row.get('defaultEnabled').setValue(false);
+        expect(component.columnError(0, 'defaultValue')).toBeNull();
+        expect(component.canSave).toBeTrue();
+        tick(300);
+        fixture.detectChanges();
+        expect(component.canSave).toBeTrue();
+        expect(fixture.nativeElement.querySelector('[aria-label="Default value for id"]')).toBeNull();
+    }));
+
+    ['VALUE', 'ERROR', 'NULL'].forEach(mode => it(`resets ${mode} to Value and hides both controls when unchecked`, () => {
+        loadConversionField();
+        const row = component.columns.at(0);
+        row.get('ruleType').setValue('REL_CONVERT_COLUMN');
+        row.get('targetType').setValue('INTEGER');
+        row.get('targetNullable').setValue(true);
+        row.get('defaultEnabled').setValue(true);
+        row.get('defaultValue').setValue('123');
+        row.get('defaultType').setValue(mode);
+        fixture.detectChanges();
+        const checkbox: HTMLInputElement = fixture.nativeElement.querySelector('.default-enable');
+        checkbox.click();
+        fixture.detectChanges();
+        expect(row.get('defaultType').value).toBe('VALUE');
+        expect(row.get('defaultType').disabled).toBeTrue();
+        expect(row.get('defaultValue').value).toBeNull();
+        expect(row.get('defaultValue').disabled).toBeTrue();
+        expect(fixture.nativeElement.querySelector('[aria-label="Default option for id"]')).toBeNull();
+        expect(fixture.nativeElement.querySelector('[aria-label="Default value for id"]')).toBeNull();
+        checkbox.click();
+        fixture.detectChanges();
+        const options: HTMLSelectElement = fixture.nativeElement.querySelector('[aria-label="Default option for id"]');
+        const input: HTMLInputElement = fixture.nativeElement.querySelector('[aria-label="Default value for id"]');
+        expect(options.value).toBe('VALUE');
+        expect(options.disabled).toBeFalse();
+        expect(input.value).toBe('');
+        expect(input.disabled).toBeFalse();
+        expect(component.columnError(0, 'defaultValue')).toBeTruthy();
+        expect(component.canSave).toBeFalse();
+    }));
+
+    it('revalidates retained defaults against the resulting type when switching Copy and Convert', fakeAsync(() => {
+        const message = 'Enter a default matching DATE: Invalid date.';
+        const copyValidation = new Subject<any>();
+        mappings.validateConversions.and.callFake(request => request.columns[0].ruleType === 'REL_COPY_COLUMN' && 'defaultValue' in request.columns[0]
+            ? copyValidation
+            : of({columns: [{logicalColumnId: 101, checkedRecords: 10, defaultedRecords: 2, errors: []}]}));
+        loadConversionField();
+        detail.columns[0].physicalReferences[0].type = 'DATE';
+        detail.columns[0].physicalReferences[0].precision = null;
+        const row = component.columns.at(0);
+        row.get('ruleType').setValue('REL_CONVERT_COLUMN');
+        row.get('targetType').setValue('VARCHAR');
+        row.get('defaultEnabled').setValue(true);
+        row.get('defaultValue').setValue('unknown');
+        tick(300);
+        expect(component.canSave).toBeTrue();
+
+        row.get('ruleType').setValue('REL_COPY_COLUMN');
+        expect(row.get('targetType').value).toBe('DATE');
+        expect(row.get('defaultValue').value).toBe('unknown');
+        expect(component.defaultChecks[101].status).toBe('checking');
+        expect(component.canSave).toBeFalse();
+        tick(300);
+        expect(mappings.validateConversions.calls.mostRecent().args[0].columns[0]).toEqual(jasmine.objectContaining({
+            ruleType: 'REL_COPY_COLUMN', targetType: 'DATE', defaultValue: 'unknown'
+        }));
+        expect(component.canSave).toBeFalse();
+        copyValidation.error({status: 400, error: {code: 'VALIDATION', message: 'Correct the highlighted mapping fields.',
+            fieldErrors: {'columns.101.defaultValue': message}}});
+        fixture.detectChanges();
+        expect(component.columnError(0, 'defaultValue')).toBe(message);
+        expect(tooltipFor('[aria-label="Default value for id"]').tooltip).toBe(message);
+        expect(fixture.nativeElement.querySelector('[aria-label="Default value for id"]').classList.contains('is-invalid')).toBeTrue();
+        expect(fixture.nativeElement.querySelector('button[type="submit"]').disabled).toBeTrue();
+
+        row.get('ruleType').setValue('REL_CONVERT_COLUMN');
+        expect(row.get('defaultValue').value).toBe('unknown');
+        expect(row.get('targetType').value).toBeNull();
+        expect(component.canSave).toBeFalse();
+        row.get('targetType').setValue('INTEGER');
+        expect(component.columnError(0, 'defaultValue')).toContain('Enter a valid default value for INTEGER');
+        expect(component.canSave).toBeFalse();
+        tick(300);
+        expect(component.canSave).toBeFalse();
+        row.get('targetType').setValue('VARCHAR');
+        expect(component.canSave).toBeFalse();
+        tick(300);
+        fixture.detectChanges();
+        expect(component.columnError(0, 'defaultValue')).toBeNull();
+        expect(fixture.nativeElement.querySelector('[aria-label="Default value for id"]').classList.contains('is-invalid')).toBeFalse();
+        expect(component.canSave).toBeTrue();
+    }));
+
+    it('revalidates the retained default when the target type changes', fakeAsync(() => {
+        const message = 'Enter a default matching GEOMETRY: Invalid WKT geometry.';
+        mappings.validateConversions.and.callFake(request => request.columns[0].targetType === 'GEOMETRY' && 'defaultValue' in request.columns[0]
+            ? throwError(() => ({status: 400, error: {code: 'VALIDATION', message: 'Correct the highlighted mapping fields.',
+                fieldErrors: {'columns.101.defaultValue': message}}}))
+            : of({columns: [{logicalColumnId: 101, checkedRecords: 10, defaultedRecords: 2, errors: []}]}));
+        loadConversionField();
+        detail.columns[0].targetTypeOptions.push('GEOMETRY');
+        component.ruleOptions.find(rule => rule.type === 'REL_CONVERT_COLUMN').supportedTargetTypes.push('GEOMETRY');
+        const row = component.columns.at(0);
+        row.get('ruleType').setValue('REL_CONVERT_COLUMN');
+        row.get('targetType').setValue('INTEGER');
+        row.get('defaultEnabled').setValue(true);
+        row.get('defaultValue').setValue('111');
+        tick(300);
+        expect(component.canSave).toBeTrue();
+        row.get('targetType').setValue('GEOMETRY');
+        expect(row.get('defaultValue').value).toBe('111');
+        expect(component.canSave).toBeFalse();
+        tick(300);
+        fixture.detectChanges();
+        expect(component.columnError(0, 'defaultValue')).toBe(message);
+        expect(fixture.nativeElement.querySelector('[aria-label="Default value for id"]').classList.contains('is-invalid')).toBeTrue();
+        expect(component.canSave).toBeFalse();
+        row.get('targetType').setValue('INTEGER');
+        expect(row.get('defaultValue').value).toBe('111');
+        expect(component.canSave).toBeFalse();
+        tick(300);
+        fixture.detectChanges();
+        expect(component.columnError(0, 'defaultValue')).toBeNull();
+        expect(fixture.nativeElement.querySelector('[aria-label="Default value for id"]').classList.contains('is-invalid')).toBeFalse();
+        expect(component.canSave).toBeTrue();
+    }));
+
+    it('revalidates a retained text default when target length changes or resets', fakeAsync(() => {
+        mappings.validateConversions.and.returnValue(of({columns: [{logicalColumnId: 101, checkedRecords: 10, defaultedRecords: 2, errors: []}]}));
+        loadConversionField();
+        detail.typeParameters.VARCHAR = {minPrecision: 1, maxPrecision: 255, defaultPrecision: 4};
+        const row = component.columns.at(0);
+        row.get('ruleType').setValue('REL_CONVERT_COLUMN');
+        row.get('targetType').setValue('VARCHAR');
+        row.get('targetPrecision').setValue(8);
+        row.get('defaultEnabled').setValue(true);
+        row.get('defaultValue').setValue('sample');
+        tick(300);
+        expect(component.canSave).toBeTrue();
+        const checks = mappings.validateConversions.calls.allArgs().filter(([request]) => 'defaultValue' in request.columns[0]).length;
+        for (const length of [4, null]) {
+            row.get('targetPrecision').setValue(length);
+            fixture.detectChanges();
+            expect(row.get('defaultValue').value).toBe('sample');
+            expect(component.canSave).toBeFalse();
+            expect(component.columnError(0, 'defaultValue')).toBe('The default exceeds the VARCHAR length of 4.');
+            expect(fixture.nativeElement.querySelector('[aria-label="Default value for id"]').classList.contains('is-invalid')).toBeTrue();
+            tick(300);
+            expect(mappings.validateConversions.calls.allArgs().filter(([request]) => 'defaultValue' in request.columns[0]).length).toBe(checks);
+        }
+        row.get('targetPrecision').setValue(8);
+        expect(component.canSave).toBeFalse();
+        tick(300);
+        fixture.detectChanges();
+        expect(component.canSave).toBeTrue();
+        expect(component.columnError(0, 'defaultValue')).toBeNull();
+    }));
+
+    [
+        {control: 'targetPrecision', invalid: 4, restored: 6, message: 'Enter a default matching DECIMAL(4, 2): Decimal precision exceeded.'},
+        {control: 'targetScale', invalid: 1, restored: 2, message: 'Enter a default matching DECIMAL(6, 1): The default exceeds the target scale of 1.'},
+        {control: 'targetScale', invalid: 4, restored: 2, message: 'Enter a default matching DECIMAL(6, 4): Decimal precision exceeded.'}
+    ].forEach(example => it(`revalidates a retained decimal default when ${example.control} changes to ${example.invalid}`, fakeAsync(() => {
+        mappings.validateConversions.and.callFake(request => request.columns[0][example.control] === example.invalid && 'defaultValue' in request.columns[0]
+            ? throwError(() => ({status: 400, error: {code: 'VALIDATION', message: 'Correct the highlighted mapping fields.',
+                fieldErrors: {'columns.101.defaultValue': example.message}}}))
+            : of({columns: [{logicalColumnId: 101, checkedRecords: 10, defaultedRecords: 2, errors: []}]}));
+        loadConversionField();
+        const row = component.columns.at(0);
+        row.get('ruleType').setValue('REL_CONVERT_COLUMN');
+        row.get('targetType').setValue('DECIMAL');
+        row.patchValue({targetPrecision: 6, targetScale: 2, defaultEnabled: true, defaultValue: '123.45'});
+        tick(300);
+        expect(component.canSave).toBeTrue();
+        row.get(example.control).setValue(example.invalid);
+        expect(row.get('defaultValue').value).toBe('123.45');
+        expect(component.canSave).toBeFalse();
+        tick(300);
+        fixture.detectChanges();
+        expect(mappings.validateConversions.calls.mostRecent().args[0].columns[0][example.control]).toBe(example.invalid);
+        expect(component.columnError(0, 'defaultValue')).toBe(example.message);
+        expect(tooltipFor('[aria-label="Default value for id"]').tooltip).toBe(example.message);
+        expect(fixture.nativeElement.querySelector('[aria-label="Default value for id"]').classList.contains('is-invalid')).toBeTrue();
+        expect(component.canSave).toBeFalse();
+        row.get(example.control).setValue(example.restored);
+        expect(component.canSave).toBeFalse();
+        tick(300);
+        fixture.detectChanges();
+        expect(component.columnError(0, 'defaultValue')).toBeNull();
+        expect(component.canSave).toBeTrue();
+    })));
+
+    it('restores defaults and preserves the raw conversion error icon', fakeAsync(() => {
+        detail.rules[0] = {type: 'REL_CONVERT_COLUMN', targetLogicalColumnId: 101, defaultValue: 0};
+        mappings.validateConversions.and.callFake(request => of({columns: [{logicalColumnId: 101, checkedRecords: 10,
+            defaultedRecords: 'defaultValue' in request.columns[0] ? 2 : 0,
+            errors: 'defaultValue' in request.columns[0] ? [] : [{recordNumber: 1, error: {code: 'EXECUTION', message: 'Cannot convert the source value to INTEGER.'}}]}]}));
+        loadConversionField();
+        const row = component.columns.at(0);
+        row.get('targetType').setValue('INTEGER');
+        tick(300);
+        fixture.detectChanges();
+        expect(row.get('defaultEnabled').value).toBeTrue();
+        expect(row.get('defaultValue').value).toBe('0');
+        expect(component.defaultChecks[101].status).toBe('defaulted');
+        expect(component.conversionChecks[101].status).toBe('failed');
+        const cell: HTMLElement = fixture.nativeElement.querySelector('.rules-table tbody .check-column');
+        expect(cell.querySelector('.conversion-error.text-danger')).not.toBeNull();
+        const sourceChecks = mappings.validateConversions.calls.allArgs().filter(([request]) => !('defaultValue' in request.columns[0])).length;
+        row.get('defaultValue').setValue('123');
+        fixture.detectChanges();
+        expect(cell.querySelector('.conversion-error.text-danger')).not.toBeNull();
+        tick(300);
+        expect(mappings.validateConversions.calls.allArgs().filter(([request]) => !('defaultValue' in request.columns[0])).length).toBe(sourceChecks);
+        row.get('defaultEnabled').setValue(false);
+        fixture.detectChanges();
+        expect(cell.querySelector('.conversion-error.text-danger')).not.toBeNull();
+        expect((component as any).draft().columns[0].defaultValue).toBeUndefined();
+        row.get('targetType').setValue('VARCHAR');
+        expect(component.conversionChecks[101].status).toBe('checking');
+        tick(300);
+    }));
+
+    ['ERROR', 'NULL'].forEach(mode => it(`clears previous default errors and permits Save immediately when ${mode} is selected`, fakeAsync(() => {
+        const message = 'Enter a default matching INTEGER: BigInteger out of int range.';
+        const validations: Subject<any>[] = [];
+        mappings.validateConversions.and.callFake(request => {
+            if (!('defaultValue' in request.columns[0])) {
+                return of({columns: [{logicalColumnId: 101, checkedRecords: 10,
+                    errors: [{recordNumber: 1, error: {code: 'EXECUTION', message: 'Cannot convert the source value.'}}]}]});
+            }
+            const validation = new Subject<any>();
+            validations.push(validation);
+            return validation;
+        });
+        loadConversionField();
+        const row = component.columns.at(0);
+        row.get('ruleType').setValue('REL_CONVERT_COLUMN');
+        row.get('targetType').setValue('INTEGER');
+        row.get('targetNullable').setValue(true);
+        row.get('defaultEnabled').setValue(true);
+        row.get('defaultValue').setValue('2147483648');
+        tick(300);
+        validations[0].error({status: 400, error: {code: 'VALIDATION', message: 'Correct the highlighted mapping fields.',
+            fieldErrors: {'columns.101.defaultValue': message}}});
+        expect(component.columnError(0, 'defaultValue')).toBe(message);
+        expect(component.canSave).toBeFalse();
+        const calls = mappings.validateConversions.calls.count();
+
+        row.get('defaultType').setValue(mode);
+        fixture.detectChanges();
+        expect(component.columnError(0, 'defaultValue')).toBeNull();
+        expect(component.defaultChecks[101]).toBeUndefined();
+        expect(component.canSave).toBeTrue();
+        expect(component.conversionChecks[101].status).toBe('failed');
+        const input: HTMLInputElement = fixture.nativeElement.querySelector('[aria-label="Default value for id"]');
+        expect(input.disabled).toBeTrue();
+        expect(input.value).toBe('');
+        expect(input.classList.contains('is-invalid')).toBeFalse();
+        expect(tooltipFor('[aria-label="Default value for id"]').tooltip).toBeNull();
+        expect(fixture.nativeElement.querySelector('button[type="submit"]').disabled).toBeFalse();
+        tick(300);
+        expect(mappings.validateConversions.calls.count()).toBe(calls);
+
+        row.get('defaultType').setValue('VALUE');
+        row.get('defaultValue').setValue('2147483649');
+        tick(300);
+        expect(component.canSave).toBeFalse();
+        row.get('defaultType').setValue(mode);
+        expect(component.canSave).toBeTrue();
+        validations[1].error({status: 400, error: {code: 'VALIDATION', fieldErrors: {'columns.101.defaultValue': message}}});
+        expect(component.columnError(0, 'defaultValue')).toBeNull();
+        expect(component.canSave).toBeTrue();
+
+        row.get('defaultType').setValue('VALUE');
+        fixture.detectChanges();
+        const valueInput: HTMLInputElement = fixture.nativeElement.querySelector('[aria-label="Default value for id"]');
+        expect(valueInput.disabled).toBeFalse();
+        expect(valueInput.value).toBe('');
+        expect(component.columnError(0, 'defaultValue')).toContain('Enter a valid default value for INTEGER');
+        expect(component.canSave).toBeFalse();
+        row.get('defaultValue').setValue('invalid');
+        expect(component.canSave).toBeFalse();
+        row.get('defaultValue').setValue('123');
+        expect(component.defaultChecks[101].status).toBe('checking');
+        expect(component.canSave).toBeFalse();
+        tick(300);
+        expect(component.canSave).toBeFalse();
+        validations[2].next({columns: [{logicalColumnId: 101, checkedRecords: 10, defaultedRecords: 2, errors: []}]});
+        validations[2].complete();
+        fixture.detectChanges();
+        expect(component.columnError(0, 'defaultValue')).toBeNull();
+        expect(component.canSave).toBeTrue();
+        expect(fixture.nativeElement.querySelector('button[type="submit"]').disabled).toBeFalse();
+        component.form.get('logicalTableName').setValue('invalid name');
+        expect(component.canSave).toBeFalse();
+    })));
+
+    it('restores Error mode and supports Value, Error and Null selections', fakeAsync(() => {
+        detail.rules[0] = {type: 'REL_CONVERT_COLUMN', targetLogicalColumnId: 101, errorAsDefault: true};
+        mappings.validateConversions.and.callFake(request => of({columns: [{logicalColumnId: 101, checkedRecords: 10,
+            defaultedRecords: 'defaultValue' in request.columns[0] ? 2 : 0,
+            errors: 'defaultValue' in request.columns[0] ? [] : [{recordNumber: 1, error: {code: 'EXECUTION', message: 'Cannot convert the source value.'}}]}]}));
+        loadConversionField();
+        const row = component.columns.at(0);
+        row.get('targetType').setValue('INTEGER');
+        tick(300);
+        fixture.detectChanges();
+        expect(row.get('defaultType').value).toBe('ERROR');
+        expect(row.get('defaultEnabled').value).toBeTrue();
+        const valueField = () => fixture.nativeElement.querySelector('[aria-label="Default value for id"]') as HTMLInputElement;
+        const tableRow = valueField().closest('tr');
+        const height = tableRow.getBoundingClientRect().height;
+        expect(valueField().disabled).toBeTrue();
+        expect(valueField().value).toBe('');
+        expect((component as any).draft().columns[0].errorAsDefault).toBeTrue();
+        expect('defaultValue' in (component as any).draft().columns[0]).toBeFalse();
+        expect(component.canSave).toBeTrue();
+        expect(component.conversionChecks[101].status).toBe('failed');
+        const open = jasmine.createSpy('open');
+        (component as any).previewDialog = {open};
+        mappings.previewRelational.and.returnValue(of({data: [], header: []} as any));
+        component.preview();
+        expect(mappings.previewRelational.calls.mostRecent().args[0].columns[0].errorAsDefault).toBeTrue();
+        row.get('defaultType').setValue('VALUE');
+        fixture.detectChanges();
+        expect(valueField().disabled).toBeFalse();
+        expect(valueField().value).toBe('');
+        expect(Math.abs(tableRow.getBoundingClientRect().height - height)).toBeLessThan(1);
+        expect(row.get('defaultValue').value).toBeNull();
+        expect(component.canSave).toBeFalse();
+        row.get('defaultValue').setValue('123');
+        tick(300);
+        expect((component as any).draft().columns[0].defaultValue).toBe(123);
+        expect('errorAsDefault' in (component as any).draft().columns[0]).toBeFalse();
+        expect(component.canSave).toBeTrue();
+        row.get('targetNullable').setValue(true);
+        row.get('defaultType').setValue('NULL');
+        tick(300);
+        fixture.detectChanges();
+        expect(valueField().disabled).toBeTrue();
+        expect(valueField().value).toBe('');
+        expect(Math.abs(tableRow.getBoundingClientRect().height - height)).toBeLessThan(1);
+        expect((component as any).draft().columns[0].defaultValue).toBeNull();
+        expect(component.conversionChecks[101].status).toBe('failed');
+        expect(component.canSave).toBeTrue();
+        row.get('defaultEnabled').setValue(false);
+        expect(row.get('defaultType').value).toBe('VALUE');
+        expect(row.get('defaultValue').value).toBeNull();
+        tick(300);
     }));
 
     it('opens a global mapping by ID without requiring an adapter route', () => {
@@ -1797,9 +2324,9 @@ describe('MappingEditorComponent', () => {
         expect(root.querySelectorAll('.rules-table').length).toBe(1);
         expect(Array.from(root.querySelectorAll('.rules-group-headings th'), header => header.textContent.trim())).toEqual(['Source Fields', 'Target Fields']);
         expect(root.querySelector<HTMLTableCellElement>('th.include-column').rowSpan).toBe(1);
-        expect(Array.from(root.querySelectorAll('[scope="colgroup"]'), header => (header as HTMLTableCellElement).colSpan)).toEqual([5, 4]);
+        expect(Array.from(root.querySelectorAll('[scope="colgroup"]'), header => (header as HTMLTableCellElement).colSpan)).toEqual([5, 5]);
         expect(Array.from(root.querySelectorAll('.rules-table thead tr:nth-child(2) th'), header => header.textContent.trim())).toEqual([
-            'Inc.', 'PK', 'Name', 'Type', 'Nullable', 'Rule', 'Name', 'Type', 'Check', 'Nullable'
+            'Inc.', 'PK', 'Name', 'Type', 'Nullable', 'Rule', 'Name', 'Type', 'Check', 'Nullable', 'Default'
         ]);
         expect(root.querySelector('.rules-table tbody .source-name').textContent.trim()).toBe('');
         expect(root.querySelector('.rules-table tbody .source-cell.type-cell').textContent.trim()).toBe('');

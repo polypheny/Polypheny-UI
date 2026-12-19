@@ -97,6 +97,8 @@ export interface MappingColumn {
 export interface MappingRule {
     type: string;
     targetLogicalColumnId?: number;
+    defaultValue?: MappingScalarValue;
+    errorAsDefault?: boolean;
 }
 
 export interface MappingValidation {
@@ -242,7 +244,7 @@ export interface MappingDraft {
     targetNamespaceId?: number;
     logicalTableName: string;
     columns: { logicalColumnId: number; logicalName: string; included: boolean; targetType?: string; targetNullable?: boolean;
-        targetPrecision?: number; targetScale?: number; ruleType?: string }[];
+        targetPrecision?: number; targetScale?: number; ruleType?: string; defaultValue?: MappingScalarValue; errorAsDefault?: boolean }[];
 }
 
 export interface RelConstantColumn {
@@ -289,12 +291,13 @@ export interface MappingConversionRequest {
     targetEntityId?: number;
     existingTargetEntityId?: number;
     sourceAllocationId?: number;
-    columns: Omit<MappingDraft['columns'][number], 'targetNullable'>[];
+    columns: MappingDraft['columns'][number][];
 }
 
 export interface MappingColumnCheck {
     logicalColumnId: number;
     checkedRecords: number;
+    defaultedRecords?: number;
     errors: {recordNumber: number; error: MappingError}[];
 }
 

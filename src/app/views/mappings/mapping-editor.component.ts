@@ -14,6 +14,7 @@ import {MappingSidebarService} from './mapping-sidebar.service';
 import {isDocumentMappingDetail, MappingColumn, MappingColumnCheck, MappingConversionRequest, MappingDetail, MappingDraft, MappingError, MappingSummary, MappingUpdate, mappingDetailLink, mappingKindLabel, PhysicalSourceSelection, readPhysicalSource, mappingUsesSource, MAPPING_KINDS, MappingKind} from './mapping.model';
 
 import {RelationalConstantsEditor} from './relational-mapping-constants';
+import {parseMappingScalar, MappingScalarType} from './mapping-scalar-value';
 import {MappingPreviewDialogComponent} from './mapping-preview-dialog.component';
 
 const COPY_RULE = 'REL_COPY_COLUMN';
@@ -22,7 +23,7 @@ const CONVERT_RULE = 'REL_CONVERT_COLUMN';
 const UNSPECIFIED_SCALE = -2147483648; // AlgDataType.SCALE_NOT_SPECIFIED
 
 interface ConversionCheck {
-    status: 'checking' | 'passed' | 'failed' | 'unavailable' | 'empty';
+    status: 'checking' | 'passed' | 'defaulted' | 'failed' | 'invalid' | 'unavailable' | 'empty';
     result?: MappingColumnCheck;
     requestError?: MappingError;
 }
@@ -65,6 +66,7 @@ export class MappingEditorComponent implements OnInit, OnDestroy {
     private conversionSubscription: Subscription;
 
     conversionChecks: Record<number, ConversionCheck> = {};
+    defaultChecks: Record<number, ConversionCheck> = {};
 
     returnTargetEntityId: number;
     private returnSource: PhysicalSourceSelection;
@@ -324,7 +326,14 @@ export class MappingEditorComponent implements OnInit, OnDestroy {
 
     get canPreview(): boolean {
         return this.canEdit && this.form.valid && !this.constants.form.invalid && !this.saving && !this.conflict
-            && !this.summariesLoading && !this.summaryError && !Object.keys(this.saveError?.fieldErrors || {}).length;
+            && !this.summariesLoading && !this.summaryError && !Object.keys(this.saveError?.fieldErrors || {}).length
+            && ![...Object.values(this.conversionChecks), ...Object.values(this.defaultChecks)].some(check => check.status === 'invalid') && this.defaultsValidated;
+    }
+
+    private get defaultsValidated(): boolean {
+        return this.columns.controls.every(row => !row.get('defaultEnabled').enabled || !row.get('defaultEnabled').value
+            || row.get('defaultType').value !== 'VALUE'
+            || ['passed', 'defaulted', 'empty'].includes(this.defaultChecks[row.get('logicalColumnId').value]?.status ?? ''));
     }
 
     get mappingTitle(): string {
@@ -482,8 +491,83 @@ export class MappingEditorComponent implements OnInit, OnDestroy {
         return scale == null ? `${type}(${displayPrecision})` : `${type}(${displayPrecision}, ${scale})`;
     }
 
+    private defaultInput(value: unknown): string | null {
+        return value == null ? null : typeof value === 'string' ? value : JSON.stringify(value);
+    }
+
+    defaultRelevant(i: number): boolean {
+        const row = this.columns.at(i).getRawValue();
+        return row.included && (row.ruleType === CONVERT_RULE || !row.targetNullable
+            && this.detail.columns[i].physicalReferences.some(source => source.nullable));
+    }
+
+    defaultTooltip(i: number): string {
+        return this.columns.at(i).get('ruleType').value === CONVERT_RULE ? 'Set if failed' : 'Set if null';
+    }
+
+    defaultValueType(row: AbstractControl): MappingScalarType {
+        return this.scalarType(row.get('targetType').value);
+    }
+
+    private scalarType(type: string): MappingScalarType {
+        return type === 'BOOLEAN' ? 'BOOLEAN'
+            : ['TINYINT', 'SMALLINT', 'INTEGER', 'BIGINT', 'DECIMAL', 'FLOAT', 'REAL', 'DOUBLE'].includes(type) ? 'NUMBER' : 'STRING';
+    }
+
+    private defaultValue(row: {targetType: string; defaultType: 'VALUE' | 'ERROR' | 'NULL'; defaultValue: string | null}) {
+        if (row.defaultType === 'NULL') { return null; }
+        if (row.defaultType === 'ERROR') { return undefined; }
+        const type = this.scalarType(row.targetType);
+        return type === 'STRING' ? row.defaultValue ?? undefined : parseMappingScalar(row.defaultValue, type);
+    }
+
+    private updateDefaultControls(i: number) {
+        const row = this.columns.at(i);
+        const enabled = this.defaultRelevant(i) && this.canConfigureTarget(this.detail.columns[i]);
+        if (!this.defaultRelevant(i) || !row.get('defaultEnabled').value) {
+            row.patchValue({defaultEnabled: false, defaultType: 'VALUE', defaultValue: null}, {emitEvent: false});
+        } else if (row.get('defaultType').value === 'NULL'
+            && (row.get('ruleType').value !== CONVERT_RULE || !row.get('targetNullable').value)) {
+            row.patchValue({defaultType: 'VALUE', defaultValue: null}, {emitEvent: false});
+        }
+        for (const name of ['defaultEnabled', 'defaultType', 'defaultValue']) {
+            const active = enabled && (name === 'defaultEnabled' || row.get('defaultEnabled').value)
+                && (name !== 'defaultValue' || row.get('defaultType').value === 'VALUE');
+            if (active) { row.get(name).enable({emitEvent: false}); }
+            else { row.get(name).disable({emitEvent: false}); }
+        }
+        row.updateValueAndValidity({emitEvent: false});
+    }
+
+    get ruleColumnWidth(): number {
+        return Math.max(4, ...this.ruleOptions.map(rule => rule.label.length)) + 6;
+    }
+
+    get typeColumnWidth(): number {
+        return Math.max(9, ...this.detail.columns.flatMap((column, i) => (column.targetTypeOptions ?? [column.type ?? ''])
+            .map(type => this.targetTypeOptionLabel(column, i, type).length))) + 6;
+    }
+
+    private validateDefault(row: AbstractControl): ValidationErrors | null {
+        const {targetType, targetPrecision, defaultEnabled, defaultType} = row.getRawValue();
+        const parameters = this.detail.typeParameters?.[targetType];
+        if (row.get('defaultEnabled')?.enabled && defaultEnabled && defaultType !== 'ERROR') {
+            if (defaultType === 'NULL' && !row.get('targetNullable').value) { return {defaultValue: 'The default cannot be NULL for a non-nullable target.'}; }
+            if (this.defaultValue(row.getRawValue()) === undefined) {
+                return {defaultValue: `Enter a valid default value for ${targetType || 'the target type'}.`};
+            }
+            const value = row.get('defaultValue').value;
+            const length = targetPrecision ?? parameters?.defaultPrecision;
+            if (defaultType === 'VALUE' && ['VARCHAR', 'CHAR'].includes(targetType) && length != null && length >= 0 && value?.length > length) {
+                return {defaultValue: `The default exceeds the ${targetType} length of ${length}.`};
+            }
+        }
+        return null;
+    }
+
     private validateTypeParameters(row: AbstractControl): ValidationErrors | null {
         const {targetType, targetPrecision, targetScale} = row.getRawValue();
+        const parameters = this.detail.typeParameters?.[targetType];
         if (row.get('ruleType').enabled && !this.ruleOptions.some(rule => rule.type === row.get('ruleType').value)) {
             return {ruleType: 'Choose a supported mapping rule.'};
         }
@@ -495,7 +579,6 @@ export class MappingEditorComponent implements OnInit, OnDestroy {
                 return {targetType: 'Choose a supported target type for Convert.'};
             }
         }
-        const parameters = this.detail.typeParameters?.[targetType];
         if (!parameters || row.get('targetPrecision').disabled) {
             return null;
         }
@@ -604,7 +687,9 @@ export class MappingEditorComponent implements OnInit, OnDestroy {
     columnError(index: number, field: string): string | null {
         const row = this.columns.at(index);
         const key = `columns.${row.get('logicalColumnId').value}${field ? '.' + field : ''}`;
-        const serverError = this.saveError?.fieldErrors?.[key];
+        const serverError = this.saveError?.fieldErrors?.[key]
+            ?? this.defaultChecks[row.get('logicalColumnId').value]?.requestError?.fieldErrors?.[key]
+            ?? this.conversionChecks[row.get('logicalColumnId').value]?.requestError?.fieldErrors?.[key];
         if (serverError) { return serverError; }
         return field === 'logicalName' ? this.fieldError(row.get(field), key) : row.errors?.[field] ?? null;
     }
@@ -669,6 +754,7 @@ export class MappingEditorComponent implements OnInit, OnDestroy {
                 const ruleType = this.initialRuleType(column);
                 const selectRule = included && this.canSelectRule(column);
                 const convert = selectRule && ruleType === CONVERT_RULE;
+                const savedRule = detail.rules.find(rule => rule.targetLogicalColumnId === column.logicalColumnId);
                 return new FormGroup({
                     logicalColumnId: new FormControl(column.logicalColumnId),
                     included: new FormControl(included),
@@ -678,8 +764,11 @@ export class MappingEditorComponent implements OnInit, OnDestroy {
                     targetType: new FormControl({value: column.type, disabled: !convert}),
                     targetNullable: new FormControl({value: column.nullable, disabled: !configure}),
                     targetPrecision: new FormControl({value: column.precision ?? null, disabled: !convert}),
-                    targetScale: new FormControl({value: column.scale ?? null, disabled: !convert})
-                }, row => this.validateTypeParameters(row));
+                    targetScale: new FormControl({value: column.scale ?? null, disabled: !convert}),
+                    defaultEnabled: new FormControl(!!savedRule?.errorAsDefault || savedRule?.defaultValue !== undefined),
+                    defaultType: new FormControl<'VALUE' | 'ERROR' | 'NULL'>(savedRule?.errorAsDefault ? 'ERROR' : savedRule?.defaultValue === null ? 'NULL' : 'VALUE'),
+                    defaultValue: new FormControl(this.defaultInput(savedRule?.defaultValue))
+                }, [row => this.validateTypeParameters(row), row => this.validateDefault(row)]);
             }), control => {
                 const rows = (control as FormArray).getRawValue() as MappingDraft['columns'];
                 const errors = {...(rows.some(c => c.included) || this.constants.fields.length ? {} : {noIncludedFields: true}), ...this.targetCompatibilityErrors(control as FormArray)};
@@ -716,13 +805,15 @@ export class MappingEditorComponent implements OnInit, OnDestroy {
                 }
                 ['targetType', 'targetPrecision', 'targetScale'].forEach(name => column.get(name).markAsUntouched());
                 this.updateTargetTypeControls(column, original);
+                this.updateDefaultControls(i);
                 this.clearRuleErrors();
             }));
             this.fieldSubscriptions.add(column.get('targetType').valueChanges.subscribe(() => {
                 column.patchValue({targetPrecision: null, targetScale: null}, {emitEvent: false});
             }));
-            for (const control of ['targetType', 'targetNullable', 'targetPrecision', 'targetScale']) {
-                this.fieldSubscriptions.add(column.get(control).valueChanges.subscribe(() => this.clearRuleErrors()));
+            this.fieldSubscriptions.add(column.get('defaultType').valueChanges.subscribe(() => column.get('defaultValue').reset(null, {emitEvent: false})));
+            for (const control of ['targetType', 'targetNullable', 'targetPrecision', 'targetScale', 'defaultEnabled', 'defaultType', 'defaultValue']) {
+                this.fieldSubscriptions.add(column.get(control).valueChanges.subscribe(() => { this.updateDefaultControls(i); this.clearRuleErrors(); }));
             }
             this.fieldSubscriptions.add(column.get('included').valueChanges.subscribe(included => {
                 if (included && this.canEdit && !this.schemaLocked) {
@@ -741,11 +832,13 @@ export class MappingEditorComponent implements OnInit, OnDestroy {
                     column.get('targetNullable').disable({emitEvent: false});
                 }
                 this.updateTargetTypeControls(column, original);
+                this.updateDefaultControls(i);
                 this.clearRuleErrors();
                 this.validateColumns();
             }));
         });
         this.validateColumns();
+        this.columns.controls.forEach((_, i) => this.updateDefaultControls(i));
         if (this.fixedTarget) {
             this.form.get('targetNamespaceId').disable({emitEvent: false});
             this.form.get('logicalTableName').disable({emitEvent: false});
@@ -763,6 +856,7 @@ export class MappingEditorComponent implements OnInit, OnDestroy {
     private resetConversionChecks() {
         this.conversionSubscription?.unsubscribe();
         this.conversionChecks = {};
+        this.defaultChecks = {};
     }
 
     private conversionRequest(i: number): MappingConversionRequest | null {
@@ -773,10 +867,11 @@ export class MappingEditorComponent implements OnInit, OnDestroy {
         const original = this.detail.columns[i];
         const row = this.columns.at(i);
         if (!column.included || !original.targetTypeOptions?.length || original.physicalReferences.length !== 1
-            || !row.get('targetType').value || row.hasError('typeParameters') || row.get('ruleType').value !== CONVERT_RULE) {
+            || !row.get('targetType').value || Object.keys(row.errors ?? {}).some(key => key !== 'defaultValue') || !(row.get('ruleType').value === CONVERT_RULE
+                || !row.get('targetNullable').value && original.physicalReferences.some(source => source.nullable))) {
             return null;
         }
-        const {targetNullable, ...conversion} = column;
+        const {defaultValue, errorAsDefault, ...conversion} = column;
         return {
             adapterId: this.adapterId, expectedRevision: this.detail.revision,
             columns: [{...conversion, logicalName: original.logicalName}],
@@ -788,38 +883,53 @@ export class MappingEditorComponent implements OnInit, OnDestroy {
         };
     }
 
+    private defaultValidationRequest(i: number): MappingConversionRequest | null {
+        const row = this.columns.at(i);
+        if (!row.get('defaultEnabled').enabled || !row.get('defaultEnabled').value || row.get('defaultType').value !== 'VALUE' || row.invalid) {
+            return null;
+        }
+        const request = this.conversionRequest(i);
+        return request ? {...request, columns: [{...request.columns[0], defaultValue: this.defaultValue(row.getRawValue())}]} : null;
+    }
+
     private watchConversionChecks() {
         this.conversionSubscription = new Subscription();
-        this.columns.controls.forEach((row, i) => {
-            const columnId = this.detail.columns[i].logicalColumnId;
-            this.conversionSubscription.add(row.valueChanges.pipe(
-                startWith(null),
-                map(() => this.conversionRequest(i)),
-                distinctUntilChanged((previous, current) => JSON.stringify(previous) === JSON.stringify(current)),
-                switchMap(request => {
-                    if (!request) {
-                        delete this.conversionChecks[columnId];
-                        return of(null);
-                    }
-                    this.conversionChecks[columnId] = {status: 'checking'};
-                    return timer(300).pipe(
-                        switchMap(() => this.mappings.validateConversions(request)),
-                        map(response => ({response, error: null as MappingError})),
-                        catchError(error => of({response: null, error: MappingService.error(error)}))
-                    );
-                })
-            ).subscribe(outcome => {
-                if (!outcome) {
-                    return;
-                }
-                const result = Array.isArray(outcome.response?.columns)
-                    ? outcome.response.columns.find(check => check.logicalColumnId === columnId) : undefined;
-                this.conversionChecks[columnId] = outcome.error
-                    ? {status: 'unavailable', requestError: outcome.error}
-                    : result && Array.isArray(result.errors) ? {status: result.errors.length ? 'failed' : result.checkedRecords ? 'passed' : 'empty', result}
-                        : {status: 'unavailable', requestError: {code: 'REQUEST_FAILED', message: 'The server did not return a conversion check for this field.'}};
-            }));
+        this.columns.controls.forEach((_, i) => {
+            this.watchColumnCheck(i, () => this.conversionRequest(i), this.conversionChecks);
+            this.watchColumnCheck(i, () => this.defaultValidationRequest(i), this.defaultChecks);
         });
+    }
+
+    private watchColumnCheck(i: number, requestForColumn: () => MappingConversionRequest | null, checks: Record<number, ConversionCheck>) {
+        const row = this.columns.at(i);
+        const columnId = this.detail.columns[i].logicalColumnId;
+        this.conversionSubscription.add(row.valueChanges.pipe(
+            startWith(null),
+            map(() => requestForColumn()),
+            distinctUntilChanged((previous, current) => JSON.stringify(previous) === JSON.stringify(current)),
+            switchMap(request => {
+                if (!request) {
+                    delete checks[columnId];
+                    return of(null);
+                }
+                checks[columnId] = {status: 'checking'};
+                return timer(300).pipe(
+                    switchMap(() => this.mappings.validateConversions(request)),
+                    map(response => ({response, error: null as MappingError})),
+                    catchError(error => of({response: null, error: MappingService.error(error)}))
+                );
+            })
+        ).subscribe(outcome => {
+            if (!outcome) { return; }
+            const result = Array.isArray(outcome.response?.columns)
+                ? outcome.response.columns.find(check => check.logicalColumnId === columnId) : undefined;
+            const invalid = Object.keys(outcome.error?.fieldErrors ?? {})
+                .some(key => key === `columns.${columnId}` || key.startsWith(`columns.${columnId}.`));
+            checks[columnId] = outcome.error
+                ? {status: invalid ? 'invalid' : 'unavailable', requestError: outcome.error}
+                : result && Array.isArray(result.errors) ? {status: result.errors.length ? 'failed' : result.defaultedRecords ? 'defaulted' : result.checkedRecords ? 'passed' : 'empty', result}
+                    : {status: 'unavailable', requestError: {code: 'REQUEST_FAILED', message: 'The server did not return a conversion check for this field.'}};
+        }));
     }
 
     conversionErrorMessage(check: ConversionCheck): string {
@@ -848,7 +958,9 @@ export class MappingEditorComponent implements OnInit, OnDestroy {
                     ...(configure && typeChanged ? {targetType: c.targetType,
                         ...(parameters ? {targetPrecision: c.targetPrecision ?? -1} : {}),
                         ...(scale == null ? {} : {targetScale: scale})} : {}),
-                    ...(configure && c.targetNullable !== original.nullable ? {targetNullable: c.targetNullable} : {})
+                    ...(configure && c.targetNullable !== original.nullable ? {targetNullable: c.targetNullable} : {}),
+                    ...(this.defaultRelevant(i) && c.defaultEnabled
+                        ? c.defaultType === 'ERROR' ? {errorAsDefault: true} : {defaultValue: this.defaultValue(c)} : {})
                 };
             })
         };
